@@ -1,0 +1,38 @@
+{
+  "config": {
+    "cro_can_id": "0x0210",
+    "dto_can_id": "0x0211",
+    "byte_order": "big",
+    "response_timeout_s": 0.5
+  },
+  "commands": [
+    {"id": 1, "name": "CONNECT", "description": "Connect to the default station",
+     "params": {"station_address": "0x0200"}},
+    {"id": 2, "name": "GET_CCP_VERSION", "description": "Exchange CCP version 2.1",
+     "params": {"main": 2, "release": 1}},
+    {"id": 3, "name": "SET_MTA_RAM", "command": "SET_MTA", "description": "MTA0 -> start of RAM",
+     "params": {"mta": 0, "extension": 0, "address": "0x20000000"}},
+    {"id": 4, "name": "DNLOAD", "description": "Write 5 bytes at MTA0",
+     "params": {"data": ["0x10", "0x11", "0x12", "0x13", "0x14"]}},
+    {"id": 5, "name": "SET_MTA_RAM_READBACK", "command": "SET_MTA", "description": "MTA0 -> start of RAM again",
+     "params": {"mta": 0, "extension": 0, "address": "0x20000000"}},
+    {"id": 6, "name": "UPLOAD", "description": "Read back 5 bytes from MTA0",
+     "params": {"size": 5}},
+    {"id": 7, "name": "SET_MTA_ROM", "command": "SET_MTA", "description": "MTA0 -> start of ROM",
+     "params": {"mta": 0, "extension": 0, "address": "0x08000000"}},
+    {"id": 8, "name": "DNLOAD_ROM", "command": "DNLOAD", "description": "Write to ROM: expect 0x33",
+     "params": {"data": [1, 2]}},
+    {"id": 9, "name": "SET_MTA_CLASSIFIED", "command": "SET_MTA", "description": "Classified region: expect 0x33",
+     "params": {"mta": 0, "extension": 0, "address": "0x30000000"}},
+    {"id": 10, "name": "UPLOAD_SIZE_6", "command": "UPLOAD", "description": "Size > 5: expect 0x32",
+     "params": {"size": 6}},
+    {"id": 11, "name": "DISCONNECT_TEMP", "command": "DISCONNECT", "description": "Temporary disconnect",
+     "params": {"mode": "temporary", "station_address": "0x0200"}},
+    {"id": 12, "name": "UPLOAD_OFFLINE", "command": "UPLOAD", "description": "While off line: expect no response",
+     "params": {"size": 1}},
+    {"id": 13, "name": "CONNECT_RESUME", "command": "CONNECT", "description": "Resume the session",
+     "params": {"station_address": "0x0200"}},
+    {"id": 14, "name": "DISCONNECT_END", "command": "DISCONNECT", "description": "End of session",
+     "params": {"mode": "end", "station_address": "0x0200"}}
+  ]
+}
