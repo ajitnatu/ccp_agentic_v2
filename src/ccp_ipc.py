@@ -1,179 +1,116 @@
-"""Host-test IPC between the simulated CCP tester and the CCP ECU process.
+"""IPC layer between the host-side CCP tester and the ECU process (SDD SW_SDD_30).
 
-Rationale for the chosen mechanism (the project guidelines leave it open):
-    A TCP connection on the loopback interface is used because it
-      * works identically on Windows and Linux with the standard library only,
-      * connects two independent Python processes without shared files,
-      * is reliable and ordered, like a lossless CAN bus segment would appear
-        to the CCP layer (CCP itself handles timeouts/retries on top),
-      * allows non-blocking operation, which the polled ECU background loop
-        (SW_SDD_20, SW_SDD_45) requires.
+Rationale for the mechanism: localhost UDP datagrams. One datagram carries one
+CAN frame, so message boundaries are preserved like on a CAN bus; the standard
+library is sufficient; sockets are non-blocking and behave the same on Windows
+and Linux; tester and ECU can run as independent processes.
 
-Roles:
-    "ecu"    - listens; accepts one tester connection (re-accepts after it closes).
-    "tester" - connects to the listening ECU process.
+Datagram schema: bytes 0..1 = CAN ID (big-endian, 0..0x7FF), bytes 2..9 = 0..8
+data bytes. Datagrams that violate this are dropped.
 
-Wire format (one CAN frame per message, 11 bytes, network byte order):
-    can_id : uint16   11-bit CAN identifier (0..0x7FF)
-    dlc    : uint8    number of valid data bytes (0..8)
-    data   : 8 bytes  frame data, padded with 0x00 beyond dlc
-
-This module is host-simulation only and is not part of the production ECU.
+An in-memory endpoint pair is also provided for single-process tests.
 """
-
+import select
 import socket
 import struct
 import time
-from typing import List, Optional, Tuple
+from collections import deque
+from typing import Deque, List, Optional, Tuple
 
-DEFAULT_HOST: str = "127.0.0.1"
-DEFAULT_PORT: int = 52110
+LOOPBACK = "127.0.0.1"
+DEFAULT_ECU_PORT = 45010
+DEFAULT_TESTER_PORT = 45011
 
-_FRAME_STRUCT = struct.Struct(">HB8s")
-FRAME_SIZE: int = _FRAME_STRUCT.size
-MAX_CAN_ID: int = 0x7FF
-MAX_DLC: int = 8
+Frame = Tuple[int, List[int]]
+
+
+def _valid(can_id: int, data: List[int]) -> bool:
+    return (
+        isinstance(can_id, int) and 0 <= can_id <= 0x7FF
+        and len(data) <= 8
+        and all(isinstance(b, int) and 0 <= b <= 255 for b in data)
+    )
 
 
 def encode_frame(can_id: int, data: List[int]) -> bytes:
-    """Serialize one CAN frame; raises ValueError for invalid id/length/bytes."""
-    if not 0 <= can_id <= MAX_CAN_ID:
-        raise ValueError(f"CAN id out of range: {can_id}")
-    if len(data) > MAX_DLC:
-        raise ValueError(f"CAN data too long: {len(data)}")
-    payload = bytes(data)  # raises ValueError for bytes outside 0..255
-    return _FRAME_STRUCT.pack(can_id, len(payload), payload.ljust(MAX_DLC, b"\x00"))
+    """Encode a CAN frame as a datagram; raises ValueError for an invalid frame."""
+    if not _valid(can_id, data):
+        raise ValueError("invalid CAN frame")
+    return struct.pack("!H", can_id) + bytes(data)
 
 
-def decode_frame(raw: bytes) -> Optional[Tuple[int, List[int]]]:
-    """Deserialize one frame; returns None if the frame header is invalid."""
-    can_id, dlc, payload = _FRAME_STRUCT.unpack(raw)
-    if can_id > MAX_CAN_ID or dlc > MAX_DLC:
+def decode_frame(datagram: bytes) -> Optional[Frame]:
+    """Decode a datagram; returns (can_id, data) or None if it is malformed."""
+    if len(datagram) < 2 or len(datagram) > 10:
         return None
-    return can_id, list(payload[:dlc])
+    can_id = struct.unpack("!H", datagram[:2])[0]
+    if can_id > 0x7FF:
+        return None
+    return can_id, list(datagram[2:])
 
 
-class FrameLink:
-    """Non-blocking, frame-oriented link between the tester and the ECU."""
+class UdpEndpoint:
+    """One side of the UDP link: binds local_port, sends to peer_port on loopback."""
 
-    def __init__(self, role: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
-        if role not in ("ecu", "tester"):
-            raise ValueError("role must be 'ecu' or 'tester'")
-        self.role = role
-        self.host = host
-        self.port = port
-        self._listener: Optional[socket.socket] = None
-        self._conn: Optional[socket.socket] = None
-        self._rx_buffer = bytearray()
-
-    @property
-    def connected(self) -> bool:
-        return self._conn is not None
-
-    def open(self, connect_timeout: float = 5.0) -> None:
-        """Start listening (ECU) or connect to the ECU (tester).
-
-        Raises:
-            ConnectionError: tester could not reach the ECU within connect_timeout.
-            OSError: ECU could not bind its port.
-        """
-        if self.role == "ecu":
-            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.bind((self.host, self.port))
-            listener.listen(1)
-            listener.setblocking(False)
-            self._listener = listener
-            return
-
-        deadline = time.monotonic() + connect_timeout
-        last_error: Optional[OSError] = None
-        while time.monotonic() < deadline:
-            try:
-                conn = socket.create_connection((self.host, self.port), timeout=1.0)
-            except OSError as exc:
-                last_error = exc
-                time.sleep(0.1)
-                continue
-            self._attach(conn)
-            return
-        raise ConnectionError(
-            f"cannot connect to ECU at {self.host}:{self.port} ({last_error}); is the ECU running?"
-        )
-
-    def close(self) -> None:
-        self._drop_connection()
-        if self._listener is not None:
-            self._listener.close()
-            self._listener = None
+    def __init__(self, local_port: int, peer_port: int) -> None:
+        self._peer = (LOOPBACK, peer_port)
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if hasattr(socket, "SIO_UDP_CONNRESET"):
+            # Windows reports ICMP "port unreachable" as a recv error; disable that.
+            self._sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+        self._sock.bind((LOOPBACK, local_port))
+        self._sock.setblocking(False)
 
     def send(self, can_id: int, data: List[int]) -> bool:
-        """Send one frame. Returns False if no peer is connected or the link is congested."""
+        """Send one frame; False if the frame is invalid or the socket fails."""
         try:
-            raw = encode_frame(can_id, data)
-        except (ValueError, TypeError):
-            return False
-        self._try_accept()
-        if self._conn is None:
-            return False
-        try:
-            sent = self._conn.send(raw)
-            if sent < len(raw):
-                # A partial frame is already on the wire; finish it to keep framing intact.
-                self._conn.settimeout(1.0)
-                self._conn.sendall(raw[sent:])
-                self._conn.setblocking(False)
+            self._sock.sendto(encode_frame(can_id, data), self._peer)
             return True
-        except BlockingIOError:
-            return False
-        except OSError:
-            self._drop_connection()
+        except (ValueError, OSError):
             return False
 
-    def recv(self) -> Optional[Tuple[int, List[int]]]:
-        """Return the next pending frame as (can_id, data), or None if none is available."""
-        self._try_accept()
-        if self._conn is not None:
+    def recv(self, timeout: float = 0.0) -> Optional[Frame]:
+        """Return the next frame or None if none arrives within timeout seconds."""
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = max(0.0, deadline - time.monotonic())
             try:
-                chunk = self._conn.recv(4096)
-                if chunk:
-                    self._rx_buffer.extend(chunk)
-                else:
-                    self._drop_connection()
-            except BlockingIOError:
+                ready, _, _ = select.select([self._sock], [], [], remaining)
+                if ready:
+                    frame = decode_frame(self._sock.recvfrom(64)[0])
+                    if frame is not None:
+                        return frame
+            except (BlockingIOError, ConnectionResetError, OSError):
                 pass
-            except OSError:
-                self._drop_connection()
-        while len(self._rx_buffer) >= FRAME_SIZE:
-            raw = bytes(self._rx_buffer[:FRAME_SIZE])
-            del self._rx_buffer[:FRAME_SIZE]
-            frame = decode_frame(raw)
-            if frame is not None:
-                return frame
-        return None
+            if time.monotonic() >= deadline:
+                return None
 
-    def _try_accept(self) -> None:
-        if self._listener is None or self._conn is not None:
-            return
-        try:
-            conn, _ = self._listener.accept()
-        except (BlockingIOError, InterruptedError):
-            return
-        except OSError:
-            return
-        self._attach(conn)
+    def close(self) -> None:
+        self._sock.close()
 
-    def _attach(self, conn: socket.socket) -> None:
-        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        conn.setblocking(False)
-        self._conn = conn
-        self._rx_buffer.clear()
 
-    def _drop_connection(self) -> None:
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except OSError:
-                pass
-            self._conn = None
-        self._rx_buffer.clear()
+class InProcessEndpoint:
+    """In-memory endpoint with the same interface as UdpEndpoint."""
+
+    def __init__(self, rx: Deque[Frame], tx: Deque[Frame]) -> None:
+        self._rx = rx
+        self._tx = tx
+
+    def send(self, can_id: int, data: List[int]) -> bool:
+        if not _valid(can_id, data):
+            return False
+        self._tx.append((can_id, list(data)))
+        return True
+
+    def recv(self, timeout: float = 0.0) -> Optional[Frame]:
+        return self._rx.popleft() if self._rx else None
+
+    def close(self) -> None:
+        pass
+
+
+def make_inprocess_pair() -> Tuple[InProcessEndpoint, InProcessEndpoint]:
+    """Return (ecu_side, tester_side) endpoints connected to each other."""
+    to_ecu: Deque[Frame] = deque()
+    to_tester: Deque[Frame] = deque()
+    return InProcessEndpoint(to_ecu, to_tester), InProcessEndpoint(to_tester, to_ecu)

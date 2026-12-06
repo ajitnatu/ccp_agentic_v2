@@ -119,8 +119,6 @@ Description: Queue of pending CRO messages, with each message
 Size: 16 messages, each 8 bytes
 ```
 
-These examples reproduce the original prompt's intended style; they are illustrative, **not automatically mandatory implementation choices** unless adopted in the approved design.
-
 ## Rules for approved change requests
 
 - Preserve the existing SDD's interface contracts, design identifiers, and structure unless affected by the approved CR.

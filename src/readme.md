@@ -1,76 +1,57 @@
-# CCP ECU (Python) – host-test setup
+# CCP ECU (Python) — source and host test harness
 
-Implementation of the ECU side of CCP 2.1 for the six-command baseline of
-[`docs/sdd/CCP_sdd_ecu_python.md`](../docs/sdd/CCP_sdd_ecu_python.md)
-(`CONNECT`, `GET_CCP_VERSION`, `SET_MTA`, `DNLOAD`, `UPLOAD`, `DISCONNECT`).
-Protocol authority: `spec/ccp211_une.pdf`. Python 3, standard library only.
-
-## Files
+ECU-side implementation of CCP 2.1 for the six commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, DISCONNECT. Design: [docs/sdd/CCP_sdd_ecu_python.md](../docs/sdd/CCP_sdd_ecu_python.md).
 
 | File | Role | SDD |
-|---|---|---|
-| `ccp_ecu.py` | Production ECU-side CCP module (`ccp_init`, `ccp_background`, handlers, memory map). Also a host-test entry point (`python ccp_ecu.py`). | SW_SDD_1 – 46 |
-| `can_hal.py` | Host-test `hal_can_read` / `hal_can_write` (signatures per SDD §2.3) on top of `ccp_ipc`. A real target replaces this module with its CAN driver. | §2.3, SW_SDD_46 |
-| `ccp_ipc.py` | IPC between the two processes: non-blocking TCP on loopback, 11-byte frames. Rationale documented in the file. | host harness |
-| `ccp_tester.py` | CCP master simulator with a minimal shell; encodes CROs, shows DTOs. | host harness |
-| `cmds.json` | Sample command definitions for the tester. | host harness |
+| --- | --- | --- |
+| `ccp_ecu.py` | Production ECU module (`ccp_init`, `ccp_background`, command handlers). `main()` is a host launcher only. | SW_SDD_1–29 |
+| `can_hal.py` | Host simulation of `hal_can_read` / `hal_can_write` on top of `ccp_ipc`. Replace with the real driver on the target. | SW_SDD_7, 8, 31 |
+| `ccp_ipc.py` | IPC layer: UDP datagrams on 127.0.0.1 (one datagram = one CAN frame; rationale in the file) plus an in-process endpoint pair. | SW_SDD_30 |
+| `ccp_tester.py` | Tester/master simulator with a minimal shell; encodes commands from `cmds.json`. | SW_SDD_32 |
+| `cmds.json` | Command/parameter definitions and sample sequences. | SW_SDD_33 |
 
-## Run (Windows PowerShell or Linux shell)
+## Running ECU and tester as separate processes (Windows PowerShell or Linux shell)
 
-Open two terminals in this directory (`src/`).
+Run from the repository root. Python 3 and the standard library are sufficient.
 
-```
-# terminal 1 – ECU process (listens on 127.0.0.1:52110)
-python ccp_ecu.py [--host 127.0.0.1] [--port 52110]
-
-# terminal 2 – tester process
-python ccp_tester.py cmds.json [--host ...] [--port ...] [--run]
-```
-
-Start the ECU first. `--run` sends every command of the JSON file once and exits;
-without it the shell starts:
+Terminal 1 (ECU, prints `CCP_ECU_READY`, stop with Ctrl-C):
 
 ```
-list                              list commands
-send <name|id> [key=value ...]    send a command (selector: entry name, id, or CCP command name)
-<name|id> [key=value ...]         shorthand
-run                               send all commands in file order
-help | quit
+python src/ccp_ecu.py [--ecu-port 45010] [--tester-port 45011]
 ```
 
-Examples: `send SET_MTA_RAM address=0x20000010`, `4`, `DNLOAD data=1,2,3`, `UPLOAD size=3`.
-The command counter (CTR) increments automatically; override with `ctr=<n>`.
+Terminal 2 (tester shell):
+
+```
+python src/ccp_tester.py src/cmds.json [--ecu-port 45010] [--tester-port 45011]
+ccp> list
+ccp> send CONNECT
+ccp> send SET_MTA mta=0 ext=0 address=0x1000
+ccp> send DNLOAD size=2 d0=0xAA d1=0xBB
+ccp> seq full_demo
+ccp> quit
+```
+
+Non-interactive: `python src/ccp_tester.py src/cmds.json --script "CONNECT; GET_CCP_VERSION; DISCONNECT mode=1"`.
+
+The ECU uses the port pair `--ecu-port` (ECU receives CROs) / `--tester-port` (tester receives DTOs); both programs must use the same values.
 
 ## `cmds.json` structure
 
 ```json
 {
-  "config": { "cro_can_id": "0x0210", "dto_can_id": "0x0211",
-              "byte_order": "big", "response_timeout_s": 0.5 },
-  "commands": [
-    { "id": 3, "name": "SET_MTA_RAM", "command": "SET_MTA", "description": "...",
-      "params": { "mta": 0, "extension": 0, "address": "0x20000000" } }
-  ]
+  "cro_can_id": "0x210", "dto_can_id": "0x211",
+  "commands": { "NAME": { "code": "0x01",
+      "params": [ {"name": "station", "offset": 2, "size": 2, "endian": "little", "default": "0x0200"} ] } },
+  "sequences": { "name": ["CONNECT", "SET_MTA mta=0 ext=0 address=0x1000"] }
 }
 ```
 
-* `config` (optional) must match `ccp_ecu.py` (`CCP_CRO_CAN_ID`, `CCP_DTO_CAN_ID`, `CCP_BYTE_ORDER`).
-* `id` (unique integer) and `name` (unique) select the entry; `command` (defaults to `name`) is the CCP command.
-* Numbers may be JSON integers or strings (`"0x20000000"`).
+Numbers are JSON integers or strings accepted by `int(x, 0)`. `offset` is the CRO byte index (2..7), `endian` is `little` or `big` (default `big`), unlisted bytes are 0. Shell values use `key=value` (e.g. `address=0x1000`); the command counter increments automatically.
 
-| `command` | `params` |
-|---|---|
-| `CONNECT` | `station_address` |
-| `GET_CCP_VERSION` | `main` (2), `release` (1) |
-| `SET_MTA` | `mta` (0/1), `extension`, `address` |
-| `DNLOAD` | `data` (list of bytes, max. 5 used), optional `size` (defaults to `len(data)`) |
-| `UPLOAD` | `size` |
-| `DISCONNECT` | `mode` (`temporary`/`end` or 0/1), `station_address` |
+## Assumptions and limits
 
-## Assumptions
-
-* The default station address (`0x0200`), CAN IDs, byte order and memory map in `ccp_ecu.py` are the SDD placeholders
-  (ASM-1 – ASM-4): RAM `0x20000000` (r/w), ROM `0x08000000` (read-only), classified `0x30000000` (no access).
-* The TCP link replaces a CAN bus only for host testing; it is lossless, so retry/timeout paths of CCP are
-  exercised by unit tests that substitute `hal_can_write`, not by the IPC.
-* The ECU accepts one tester connection at a time and accepts a new one after the tester closes.
+* CAN IDs (CRO `0x210`, DTO `0x211`), station address `0x0200`, a 64 KiB simulated memory (first 256 bytes read-only) and big-endian addresses are project choices (SDD assumptions AS-1, AS-2, AS-5).
+* UDP transport is a host-test convenience; the ECU module only depends on `can_hal`.
+* Only the six commands above are implemented; others are answered with return code `0x30`.
+* Tests: see [test/readme.md](../test/readme.md).

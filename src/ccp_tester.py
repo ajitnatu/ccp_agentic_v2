@@ -1,319 +1,233 @@
-"""CCP master (tester) simulator for host testing of ``ccp_ecu``.
+"""CCP tester (master) simulator for host testing (SDD SW_SDD_32, 33).
 
-Implements only the six commands of the approved SDD: CONNECT, GET_CCP_VERSION,
-SET_MTA, DNLOAD, UPLOAD, DISCONNECT. Commands and parameters come from a JSON file
-(see ``cmds.json`` and ``readme.md`` for the structure). The tester connects to a
-running ECU process through ``can_hal``/``ccp_ipc`` and offers a minimal shell:
+Implements only the commands supported by the ECU design: CONNECT,
+GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD and DISCONNECT. Command encodings are
+read from a JSON file (see src/cmds.json and src/readme.md).
 
-    list                          list the commands defined in the JSON file
-    send <name|id> [key=value...] send one command (the "send" keyword is optional)
-    run                           send all commands in file order
-    help | quit
-
-Examples:  ``send SET_MTA address=0x20000010``   ``4``   ``DNLOAD data=1,2,3``
+Usage:
+    python src/ccp_tester.py src/cmds.json [--ecu-port N] [--tester-port N]
+                             [--script "NAME k=v ...; NAME ..."]
+Without --script a minimal shell is started (type "help").
 """
-
 import argparse
 import json
 import shlex
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
-import can_hal
 import ccp_ipc
 
-RETURN_CODE_NAMES: Dict[int, str] = {
-    0x00: "ACK",
-    0x10: "CMD_PROC_BUSY",
-    0x30: "UNKNOWN_COMMAND",
-    0x32: "OUT_OF_RANGE",
-    0x33: "ACCESS_DENIED",
-}
-
-DEFAULT_CONFIG: Dict[str, Any] = {
-    "cro_can_id": "0x0210",
-    "dto_can_id": "0x0211",
-    "byte_order": "big",
-    "response_timeout_s": 0.5,
+ERROR_NAMES = {
+    0x00: "ACK", 0x01: "DAQ_OVERLOAD", 0x10: "CMD_PROCESSOR_BUSY", 0x11: "DAQ_PROCESSOR_BUSY",
+    0x12: "INTERNAL_TIMEOUT", 0x18: "KEY_REQUEST", 0x19: "SESSION_STATUS_REQUEST",
+    0x20: "COLD_START_REQUEST", 0x21: "CAL_DATA_INIT_REQUEST", 0x22: "DAQ_LIST_INIT_REQUEST",
+    0x23: "CODE_UPDATE_REQUEST", 0x30: "UNKNOWN_COMMAND", 0x31: "COMMAND_SYNTAX",
+    0x32: "PARAMETER_OUT_OF_RANGE", 0x33: "ACCESS_DENIED", 0x34: "OVERLOAD",
+    0x35: "ACCESS_LOCKED", 0x36: "RESOURCE_NOT_AVAILABLE",
 }
 
 
-class TesterError(Exception):
-    """Invalid command definition, parameter, or configuration."""
+def _to_int(value) -> int:
+    return value if isinstance(value, int) else int(str(value), 0)
 
 
-def to_int(value: Any) -> int:
-    """Convert an int or a string such as "0x10" / "16" to int."""
-    if isinstance(value, bool):
-        raise TesterError(f"not a number: {value!r}")
-    if isinstance(value, int):
-        return value
-    try:
-        return int(str(value).strip(), 0)
-    except ValueError:
-        raise TesterError(f"not a number: {value!r}") from None
+def load_commands(path: str) -> dict:
+    """Load and normalize the JSON command definition (SW_SDD_33).
 
-
-def to_byte_list(value: Any) -> List[int]:
-    """Convert a JSON list or a "1,2,3" / "0x10 0x11" string to a list of ints."""
-    if isinstance(value, str):
-        value = [t for t in value.replace(",", " ").split() if t]
-    if not isinstance(value, list):
-        raise TesterError(f"expected a list of bytes: {value!r}")
-    return [to_int(v) for v in value]
-
-
-def check_byte(name: str, value: int) -> int:
-    if not 0 <= value <= 255:
-        raise TesterError(f"{name} out of range 0..255: {value}")
-    return value
+    Returns a dict with int `cro_can_id`, `dto_can_id`, `commands` (NAME -> {code,
+    params:[{name, offset, size, endian, default}]}) and `sequences`.
+    Raises ValueError for an inconsistent definition.
+    """
+    with open(path, encoding="utf-8") as handle:
+        raw = json.load(handle)
+    commands = {}
+    for name, definition in raw["commands"].items():
+        params = []
+        for param in definition.get("params", []):
+            item = {
+                "name": param["name"],
+                "offset": _to_int(param["offset"]),
+                "size": _to_int(param.get("size", 1)),
+                "endian": param.get("endian", "big"),
+                "default": _to_int(param.get("default", 0)),
+            }
+            if item["endian"] not in ("little", "big"):
+                raise ValueError("%s.%s: bad endian" % (name, item["name"]))
+            if item["offset"] < 2 or item["offset"] + item["size"] > 8:
+                raise ValueError("%s.%s: bytes outside CRO parameter area" % (name, item["name"]))
+            params.append(item)
+        commands[name.upper()] = {"code": _to_int(definition["code"]), "params": params}
+    return {
+        "cro_can_id": _to_int(raw.get("cro_can_id", 0x210)),
+        "dto_can_id": _to_int(raw.get("dto_can_id", 0x211)),
+        "commands": commands,
+        "sequences": raw.get("sequences", {}),
+    }
 
 
 class CcpTester:
-    """Builds CROs, exchanges them with the ECU over the HAL and decodes the replies."""
+    """Tester endpoint: builds CROs, sends them and receives DTOs."""
 
-    def __init__(self, definition: Dict[str, Any]) -> None:
-        config = dict(DEFAULT_CONFIG)
-        config.update(definition.get("config", {}))
-        self.cro_id = to_int(config["cro_can_id"])
-        self.dto_id = to_int(config["dto_can_id"])
-        self.byte_order = str(config["byte_order"])
-        if self.byte_order not in ("big", "little"):
-            raise TesterError("config.byte_order must be 'big' or 'little'")
-        self.timeout = float(config["response_timeout_s"])
-        self.ctr = 0
-        self.entries: List[Dict[str, Any]] = definition.get("commands", [])
-        if not self.entries:
-            raise TesterError("JSON file defines no commands")
-        self._validate_entries()
-        self._encoders: Dict[str, Callable[[int, Dict[str, Any]], List[int]]] = {
-            "CONNECT": self._enc_connect,
-            "GET_CCP_VERSION": self._enc_get_ccp_version,
-            "SET_MTA": self._enc_set_mta,
-            "DNLOAD": self._enc_dnload,
-            "UPLOAD": self._enc_upload,
-            "DISCONNECT": self._enc_disconnect,
-        }
+    def __init__(self, endpoint, commands: dict, pump: Optional[Callable[[], None]] = None) -> None:
+        self.endpoint = endpoint
+        self.commands = commands
+        self.pump = pump
+        self._ctr = 0
 
-    # --- command definitions -------------------------------------------------
-    def _validate_entries(self) -> None:
-        names, ids = set(), set()
-        for entry in self.entries:
-            if "name" not in entry or "id" not in entry:
-                raise TesterError(f"command entry needs 'name' and 'id': {entry}")
-            name, ident = str(entry["name"]).upper(), to_int(entry["id"])
-            if name in names or ident in ids:
-                raise TesterError(f"duplicate command name or id: {entry['name']} / {ident}")
-            names.add(name)
-            ids.add(ident)
-
-    def find(self, selector: str) -> Dict[str, Any]:
-        """Select a command entry by name (case-insensitive), numeric id, or CCP command name."""
-        for entry in self.entries:
-            if str(entry["name"]).upper() == selector.upper():
-                return entry
-        for entry in self.entries:
-            if self.command_of(entry) == selector.upper():
-                return entry
+    def find_command(self, key: str) -> Tuple[str, dict]:
+        """Select a command by name (case-insensitive) or by command code."""
+        name = str(key).upper()
+        if name in self.commands["commands"]:
+            return name, self.commands["commands"][name]
         try:
-            ident = to_int(selector)
-        except TesterError:
-            raise TesterError(f"unknown command '{selector}' (try 'list')") from None
-        for entry in self.entries:
-            if to_int(entry["id"]) == ident:
-                return entry
-        raise TesterError(f"unknown command id {ident} (try 'list')")
+            code = _to_int(key)
+        except ValueError:
+            code = None
+        for cname, definition in self.commands["commands"].items():
+            if definition["code"] == code:
+                return cname, definition
+        raise ValueError("unknown command %r" % (key,))
 
-    @staticmethod
-    def command_of(entry: Dict[str, Any]) -> str:
-        return str(entry.get("command", entry["name"])).upper()
-
-    def list_commands(self) -> str:
-        lines = [f"{'id':>3}  {'name':<24} {'command':<16} parameters / description"]
-        for entry in self.entries:
-            params = json.dumps(entry.get("params", {}))
-            lines.append(
-                f"{to_int(entry['id']):>3}  {entry['name']:<24} {self.command_of(entry):<16} "
-                f"{params}  {entry.get('description', '')}"
-            )
-        return "\n".join(lines)
-
-    # --- CRO encoders (SDD §7) ------------------------------------------------
-    def _address(self, params: Dict[str, Any]) -> List[int]:
-        addr = to_int(params["address"])
-        if not 0 <= addr <= 0xFFFFFFFF:
-            raise TesterError(f"address out of range: {addr:#x}")
-        return list(addr.to_bytes(4, self.byte_order))
-
-    @staticmethod
-    def _station(params: Dict[str, Any]) -> List[int]:
-        station = to_int(params["station_address"])
-        if not 0 <= station <= 0xFFFF:
-            raise TesterError(f"station_address out of range: {station:#x}")
-        return [station & 0xFF, station >> 8]  # little-endian (CCP §12.1)
-
-    def _enc_connect(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        return [0x01, ctr, *self._station(p), 0, 0, 0, 0]
-
-    def _enc_get_ccp_version(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        return [0x1B, ctr, check_byte("main", to_int(p.get("main", 2))),
-                check_byte("release", to_int(p.get("release", 1))), 0, 0, 0, 0]
-
-    def _enc_set_mta(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        return [0x02, ctr, check_byte("mta", to_int(p.get("mta", 0))),
-                check_byte("extension", to_int(p.get("extension", 0))), *self._address(p)]
-
-    def _enc_dnload(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        data = to_byte_list(p.get("data", []))
-        size = to_int(p["size"]) if "size" in p else len(data)  # explicit size allows negative tests
-        block = [check_byte("data", d) for d in data[:5]]
-        return [0x03, ctr, check_byte("size", size), *block, *([0] * (5 - len(block)))]
-
-    def _enc_upload(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        return [0x04, ctr, check_byte("size", to_int(p["size"])), 0, 0, 0, 0, 0]
-
-    def _enc_disconnect(self, ctr: int, p: Dict[str, Any]) -> List[int]:
-        mode = p.get("mode", "temporary")
-        mode = {"temporary": 0, "end": 1}.get(str(mode).lower(), mode)
-        return [0x07, ctr, check_byte("mode", to_int(mode)), 0, *self._station(p), 0, 0]
-
-    def build_cro(self, entry: Dict[str, Any], overrides: Dict[str, Any]) -> List[int]:
-        command = self.command_of(entry)
-        encoder = self._encoders.get(command)
-        if encoder is None:
-            raise TesterError(f"unsupported CCP command '{command}' (supported: {', '.join(self._encoders)})")
-        params = dict(entry.get("params", {}))
-        params.update(overrides)
-        ctr = check_byte("ctr", to_int(params.pop("ctr"))) if "ctr" in params else self.ctr
-        try:
-            cro = encoder(ctr, params)
-        except KeyError as exc:
-            raise TesterError(f"{command}: missing parameter {exc}") from None
-        self.ctr = (ctr + 1) & 0xFF
+    def encode_command(self, name: str, params: Optional[dict] = None, ctr: Optional[int] = None) -> List[int]:
+        """Build the 8-byte CRO for a command; CTR auto-increments (mod 256) if omitted."""
+        cname, definition = self.find_command(name)
+        params = dict(params or {})
+        known = {p["name"] for p in definition["params"]}
+        unknown = set(params) - known
+        if unknown:
+            raise ValueError("%s: unknown parameter(s) %s" % (cname, sorted(unknown)))
+        if ctr is None:
+            self._ctr = (self._ctr + 1) & 0xFF
+            ctr = self._ctr
+        cro = [0] * 8
+        cro[0] = definition["code"]
+        cro[1] = ctr & 0xFF
+        for param in definition["params"]:
+            value = _to_int(params.get(param["name"], param["default"]))
+            if not 0 <= value < (1 << (8 * param["size"])):
+                raise ValueError("%s.%s: value %d out of range" % (cname, param["name"], value))
+            data = value.to_bytes(param["size"], param["endian"])
+            cro[param["offset"]:param["offset"] + param["size"]] = list(data)
         return cro
 
-    # --- bus exchange ---------------------------------------------------------
-    def exchange(self, cro: List[int]) -> Optional[List[int]]:
-        """Send a CRO and wait for the DTO; returns None on timeout."""
-        while can_hal.hal_can_read()[0]:  # discard stale frames
-            pass
-        if not can_hal.hal_can_write(cro, self.cro_id):
-            raise TesterError("hal_can_write rejected the CRO (ECU not connected?)")
-        deadline = time.monotonic() + self.timeout
-        while time.monotonic() < deadline:
-            buff, can_id = can_hal.hal_can_read()
-            if buff and can_id == self.dto_id:
-                return buff
-            time.sleep(0.001)
-        return None
+    def send_frame(self, data: List[int], can_id: Optional[int] = None) -> bool:
+        """Send a raw frame (default CAN ID: the CRO ID)."""
+        return self.endpoint.send(self.commands["cro_can_id"] if can_id is None else can_id, list(data))
+
+    def receive_dto(self, timeout: float = 0.3) -> Optional[Tuple[int, List[int]]]:
+        """Wait up to timeout seconds for a frame; the ECU pump (if any) is run while waiting."""
+        end = time.monotonic() + timeout
+        while True:
+            if self.pump is not None:
+                self.pump()
+                frame = self.endpoint.recv(0.0)
+            else:
+                frame = self.endpoint.recv(max(0.0, min(0.01, end - time.monotonic())))
+            if frame is not None:
+                return frame
+            if time.monotonic() >= end:
+                return None
+            if self.pump is not None:
+                time.sleep(0.0005)
+
+    def execute(self, name: str, params: Optional[dict] = None, timeout: float = 0.3):
+        """Encode, send and wait for the response; returns (cro, frame_or_None)."""
+        cro = self.encode_command(name, params)
+        if not self.send_frame(cro):
+            raise RuntimeError("could not send CRO")
+        return cro, self.receive_dto(timeout)
 
     @staticmethod
-    def hex_bytes(data: List[int]) -> str:
-        return " ".join(f"{b:02X}" for b in data)
-
-    def decode(self, cro: List[int], dto: Optional[List[int]]) -> str:
-        if dto is None:
-            return "  <- no response (timeout)"
-        if len(dto) != 8 or dto[0] != 0xFF:
-            return f"  <- unexpected frame: {self.hex_bytes(dto)}"
-        err = dto[1]
-        name = RETURN_CODE_NAMES.get(err, "?")
-        text = f"  <- DTO {self.hex_bytes(dto)}  [CRM err=0x{err:02X} {name}, ctr=0x{dto[2]:02X}"
-        if dto[2] != cro[1]:
-            text += f", CTR MISMATCH (expected 0x{cro[1]:02X})"
-        return text + f", data={self.hex_bytes(dto[3:])}]"
-
-    def run_command(self, selector: str, overrides: Optional[Dict[str, Any]] = None) -> str:
-        entry = self.find(selector)
-        cro = self.build_cro(entry, overrides or {})
-        header = f"{entry['name']} ({self.command_of(entry)})  -> CRO {self.hex_bytes(cro)}"
-        return header + "\n" + self.decode(cro, self.exchange(cro))
+    def decode_dto(frame: Optional[Tuple[int, List[int]]]) -> str:
+        """Human-readable description of a received frame."""
+        if frame is None:
+            return "no response (timeout)"
+        can_id, data = frame
+        hexdata = " ".join("%02X" % b for b in data)
+        if len(data) == 8 and data[0] == 0xFF:
+            err = data[1]
+            return "CAN 0x%03X: %s | CRM %s (0x%02X) CTR=0x%02X data=%s" % (
+                can_id, hexdata, ERROR_NAMES.get(err, "UNKNOWN"), err, data[2],
+                " ".join("%02X" % b for b in data[3:]))
+        return "CAN 0x%03X: %s | unexpected DTO" % (can_id, hexdata)
 
 
-def parse_overrides(tokens: List[str]) -> Dict[str, Any]:
-    overrides: Dict[str, Any] = {}
-    for token in tokens:
-        key, sep, value = token.partition("=")
-        if not sep or not key:
-            raise TesterError(f"parameter must be key=value: {token!r}")
-        overrides[key] = value
-    return overrides
+def parse_command_line(text: str) -> Tuple[str, Dict[str, int]]:
+    """Split 'NAME k=v k=v' into the command name and an int parameter dict."""
+    tokens = shlex.split(text)
+    params = {}
+    for token in tokens[1:]:
+        if "=" not in token:
+            raise ValueError("parameter %r must be key=value" % token)
+        key, value = token.split("=", 1)
+        params[key] = _to_int(value)
+    return tokens[0], params
 
 
-def run_all(tester: CcpTester) -> None:
-    for entry in tester.entries:
-        print(tester.run_command(str(entry["name"])))
+def run_line(tester: CcpTester, text: str, out=print) -> None:
+    """Execute one 'NAME k=v ...' line and print CRO and response."""
+    name, params = parse_command_line(text)
+    cro, frame = tester.execute(name, params)
+    out("TX CAN 0x%03X: %s" % (tester.commands["cro_can_id"], " ".join("%02X" % b for b in cro)))
+    out("RX " + tester.decode_dto(frame))
 
 
 def shell(tester: CcpTester) -> None:
-    print("CCP tester shell. Type 'help' for commands.")
+    """Minimal interactive shell."""
+    print('CCP tester shell. Commands: help, list, send NAME [k=v ...], seq NAME, quit')
     while True:
         try:
-            line = input("ccp> ")
-        except (EOFError, KeyboardInterrupt):
-            print()
+            line = input("ccp> ").strip()
+        except EOFError:
             return
-        try:
-            tokens = shlex.split(line)
-        except ValueError as exc:
-            print(f"error: {exc}")
+        if not line:
             continue
-        if not tokens:
-            continue
-        word = tokens[0].lower()
+        verb, _, rest = line.partition(" ")
         try:
-            if word in ("quit", "exit", "q"):
+            if verb in ("quit", "exit"):
                 return
-            if word in ("help", "?"):
-                print(__doc__)
-            elif word == "list":
-                print(tester.list_commands())
-            elif word == "run":
-                run_all(tester)
+            if verb == "help":
+                print("list | send NAME|CODE [k=v ...] | seq NAME | quit  (values via int(x, 0), e.g. address=0x1000)")
+            elif verb == "list":
+                for cname, definition in tester.commands["commands"].items():
+                    names = ", ".join(p["name"] for p in definition["params"])
+                    print("  %-16s 0x%02X  params: %s" % (cname, definition["code"], names or "-"))
+                print("  sequences: " + ", ".join(tester.commands["sequences"]))
+            elif verb == "send":
+                run_line(tester, rest)
+            elif verb == "seq":
+                for item in tester.commands["sequences"][rest.strip()]:
+                    print("> " + item)
+                    run_line(tester, item)
             else:
-                if word == "send":
-                    tokens = tokens[1:]
-                if not tokens:
-                    raise TesterError("usage: send <name|id> [key=value ...]")
-                print(tester.run_command(tokens[0], parse_overrides(tokens[1:])))
-        except TesterError as exc:
-            print(f"error: {exc}")
-
-
-def load_definition(path: str) -> Dict[str, Any]:
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            return json.load(handle)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise TesterError(f"cannot read {path}: {exc}") from None
+                print("unknown shell command; type help")
+        except (ValueError, KeyError, RuntimeError) as exc:
+            print("error: %s" % exc)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CCP tester (master) simulator")
-    parser.add_argument("cmds", help="JSON file with command definitions (see cmds.json)")
-    parser.add_argument("--host", default=ccp_ipc.DEFAULT_HOST, help="ECU IPC address")
-    parser.add_argument("--port", type=int, default=ccp_ipc.DEFAULT_PORT, help="ECU IPC port")
-    parser.add_argument("--run", action="store_true", help="send all commands once, then exit")
+    parser.add_argument("cmds", help="JSON command definition, e.g. src/cmds.json")
+    parser.add_argument("--ecu-port", type=int, default=ccp_ipc.DEFAULT_ECU_PORT)
+    parser.add_argument("--tester-port", type=int, default=ccp_ipc.DEFAULT_TESTER_PORT)
+    parser.add_argument("--script", help='non-interactive: "NAME k=v ...; NAME ..."')
     args = parser.parse_args(argv)
-
+    commands = load_commands(args.cmds)
+    endpoint = ccp_ipc.UdpEndpoint(args.tester_port, args.ecu_port)
+    tester = CcpTester(endpoint, commands)
     try:
-        tester = CcpTester(load_definition(args.cmds))
-        can_hal.configure("tester", args.host, args.port)
-    except (TesterError, ConnectionError) as exc:
-        print(f"error: {exc}")
-        return 1
-    try:
-        if args.run:
-            run_all(tester)
+        if args.script:
+            for part in args.script.split(";"):
+                if part.strip():
+                    run_line(tester, part)
         else:
-            print(tester.list_commands())
             shell(tester)
-    except TesterError as exc:
-        print(f"error: {exc}")
+    except (ValueError, RuntimeError) as exc:
+        print("error: %s" % exc, file=sys.stderr)
         return 1
     finally:
-        can_hal.close()
+        endpoint.close()
     return 0
 
 

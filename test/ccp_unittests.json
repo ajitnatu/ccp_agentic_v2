@@ -1,322 +1,632 @@
 {
-  "config": {"response_timeout_s": 1.0, "no_response_window_s": 0.25},
+  "suite": "CCP ECU unit tests",
+  "spec": "docs/unittest_spec/ccp_unittests.md",
+  "defaults": {
+    "cro_can_id": 528,
+    "dto_can_id": 529,
+    "response_timeout_ms": 400,
+    "no_response_window_ms": 120
+  },
   "tests": [
-    {"id": "CCP_UT_001", "level": "WB", "title": "ccp_init default configuration", "sdd": [6,7,9,10,11,12,13,14,15,16,18], "ccp": "12.15 p.30"},
-    {"id": "CCP_UT_002", "level": "WB", "title": "ccp_init rejects invalid configuration", "sdd": [6,7,18], "ccp": "-"},
-    {"id": "CCP_UT_003", "level": "WB", "title": "ccp_init accepts boundary-valid configuration", "sdd": [6,7,18], "ccp": "-"},
-    {"id": "CCP_UT_004", "level": "WB", "title": "Re-initialization clears all state", "sdd": [8,10,11,12,13,14,15,16,18,19], "ccp": "12.15 p.30"},
-    {"id": "CCP_UT_005", "level": "WB", "title": "ccp_reset_session scope", "sdd": [10,11,12,13,14,16,19], "ccp": "12.15 p.30"},
-
-    {"id": "CCP_UT_006", "level": "BB", "title": "CONNECT nominal (spec example)", "sdd": [2,3,35], "ccp": "12.1 p.15",
-     "steps": [{"raw": "01 45 00 02 00 00 00 00", "x": "FF 00 45 00 00 00 00 00"},
-               {"cmd": "GET_CCP_VERSION", "p": {"main": 2, "release": 1}, "x": "FF 00 cc 02 01 00 00 00"}]},
-    {"id": "CCP_UT_007", "level": "BB", "title": "CONNECT ignores bytes 4..7", "sdd": [35], "ccp": "12.1 p.15",
-     "steps": [{"raw": "01 46 00 02 FF A5 5A 01", "x": "FF 00 46 00 00 00 00 00"}]},
-    {"id": "CCP_UT_008", "level": "BB", "title": "CONNECT command-counter boundaries", "sdd": [26,35], "ccp": "12.1 p.15",
-     "foreach": {"var": "C", "values": ["00", "FF"]},
-     "steps": [{"raw": "01 $C 00 02 00 00 00 00", "x": "FF 00 $C 00 00 00 00 00"}]},
-    {"id": "CCP_UT_009", "level": "BB", "title": "CONNECT when already connected is acknowledged; session data retained", "sdd": [35], "ccp": "12.1 p.15",
-     "steps": ["CONN", "ARMED", "CONN", {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_010", "level": "BB", "title": "CONNECT with wrong station while DISCONNECTED", "sdd": [35,42], "ccp": "12.1 p.15 (RA-1)",
-     "steps": [{"raw": "01 01 01 02 00 00 00 00", "x": "NONE"},
-               {"raw": "1B 02 02 01 00 00 00 00", "x": "NONE"}]},
-    {"id": "CCP_UT_011", "level": "BB/WB", "title": "CONNECT with wrong station while CONNECTED -> temporary disconnect", "sdd": [35,42], "ccp": "12.1 p.15 (ASM-10, ASM-11)",
-     "steps": ["CONN",
-               {"raw": "01 02 00 03 00 00 00 00", "x": "NONE"},
-               {"wb_check": {"attr": "ccp_state", "eq": 2}},
-               {"raw": "1B 03 02 01 00 00 00 00", "x": "NONE"},
-               {"m": "CONN"},
-               {"raw": "1B cc 02 01 00 00 00 00", "x": "FF 00 cc 02 01 00 00 00"}]},
-    {"id": "CCP_UT_012", "level": "BB", "title": "Station address is little-endian", "sdd": [35], "ccp": "12.1 p.15",
-     "variants": [
-       {"label": "0x0002", "steps": [{"raw": "01 01 02 00 00 00 00 00", "x": "NONE"}]},
-       {"label": "0x0200", "steps": [{"raw": "01 02 00 02 00 00 00 00", "x": "FF 00 02 00 00 00 00 00"}]}]},
-    {"id": "CCP_UT_013", "level": "BB", "title": "CONNECT resumes a temporarily disconnected session", "sdd": [8,35,40], "ccp": "12.1, 12.15 p.30",
-     "steps": ["CONN", "ARMED", "DISC_T", "CONN", {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_014", "level": "BB", "title": "CONNECT after end of session starts with cleared MTAs", "sdd": [8,19,35,40], "ccp": "12.15 p.30 (ASM-13)",
-     "steps": ["CONN", "ARMED", "DISC_E", "CONN", {"m": "UP", "n": 1, "x": "ERR32"}]},
-
-    {"id": "CCP_UT_015", "level": "BB", "title": "GET_CCP_VERSION nominal (spec example)", "sdd": [1,36], "ccp": "12.28 p.43",
-     "steps": ["CONN", {"raw": "1B 27 02 01 00 00 00 00", "x": "FF 00 27 02 01 00 00 00"}]},
-    {"id": "CCP_UT_016", "level": "BB", "title": "Desired version does not alter the reply", "sdd": [36], "ccp": "12.28 p.43 (ASM-12)",
-     "steps": ["CONN", {"loop": {"var": "V", "values": ["01 00", "02 00", "03 05", "FF FF", "00 00"],
-                                 "steps": [{"raw": "1B cc $V 00 00 00 00", "x": "FF 00 cc 02 01 00 00 00"}]}}]},
-    {"id": "CCP_UT_017", "level": "BB", "title": "GET_CCP_VERSION has no side effects", "sdd": [36], "ccp": "12.28 p.43",
-     "steps": ["CONN", "ARMED", {"raw": "1B FF 02 01 00 00 00 00", "x": "FF 00 FF 02 01 00 00 00"},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_018", "level": "BB", "title": "GET_CCP_VERSION is ignored while not connected", "sdd": [25,36,42], "ccp": "12.1 p.15",
-     "variants": [
-       {"label": "DISCONNECTED", "steps": [{"raw": "1B 27 02 01 00 00 00 00", "x": "NONE"}]},
-       {"label": "TEMP_DISCONNECTED", "steps": ["CONN", "DISC_T", {"raw": "1B 27 02 01 00 00 00 00", "x": "NONE"}]},
-       {"label": "after end of session", "steps": ["CONN", "DISC_E", {"raw": "1B 27 02 01 00 00 00 00", "x": "NONE"}]}]},
-
-    {"id": "CCP_UT_019", "level": "BB", "title": "SET_MTA MTA0 in RAM", "sdd": [37], "ccp": "12.5 p.20",
-     "steps": ["CONN",
-               {"raw": "02 23 00 00 20 00 00 10", "x": "FF 00 23 00 00 00 00 00"},
-               {"m": "DN", "d": "7E", "next": "0x20000011"},
-               {"m": "MTA0", "a": "0x20000010"},
-               {"m": "UP", "n": 1, "d": "7E"}]},
-    {"id": "CCP_UT_020", "level": "BB/WB", "title": "SET_MTA MTA1 accepted and independent of MTA0", "sdd": [11,37], "ccp": "12.5 p.20",
-     "steps": ["CONN", "ARMED", {"m": "MTA0", "n": 1, "a": "0x20000800"},
-               {"wb_check": {"attr": "ccp_mta", "eq": [[0, "0x20000600"], [0, "0x20000800"]]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_021", "level": "BB", "title": "Invalid MTA number", "sdd": [37,44], "ccp": "12.5 p.20, 16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "N", "values": ["02", "03", "80", "FF"], "steps": [{"raw": "02 cc $N 00 20 00 00 10", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_022", "level": "BB", "title": "Unmapped address extension", "sdd": [37], "ccp": "16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"vars": ["E", "A"], "values": [["01", "20 00 00 00"], ["FF", "20 00 00 00"], ["02", "08 00 00 00"]],
-                         "steps": [{"raw": "02 cc 00 $E $A", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_023", "level": "BB", "title": "Unmapped address", "sdd": [31,37], "ccp": "16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "A", "values": ["00 00 00 00", "10 00 00 00", "7F FF FF FF", "FF FF FF FF"],
-                         "steps": [{"raw": "02 cc 00 00 $A", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_024", "level": "BB", "title": "Region boundary addresses accepted", "sdd": [7,31,37], "ccp": "12.5 p.20",
-     "steps": ["CONN",
-               {"loop": {"var": "A", "values": ["20 00 00 00", "20 00 0F FF", "08 00 00 00", "08 00 0F FF"],
-                         "steps": [{"raw": "02 cc 00 00 $A", "x": "ACK"}]}}]},
-    {"id": "CCP_UT_025", "level": "BB", "title": "Addresses immediately outside regions rejected", "sdd": [31,37], "ccp": "16.1 p.48",
-     "steps": ["CONN",
-               {"loop": {"var": "A", "values": ["1F FF FF FF", "20 00 10 00", "07 FF FF FF", "08 00 10 00"],
-                         "steps": [{"raw": "02 cc 00 00 $A", "x": "ERR32"}]}}]},
-    {"id": "CCP_UT_026", "level": "BB", "title": "Classified region cannot be selected as MTA", "sdd": [7,37], "ccp": "16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "A", "values": ["30 00 00 00", "30 00 00 80", "30 00 00 FF"],
-                         "steps": [{"raw": "02 cc 00 00 $A", "x": "ERR33"}]}},
-               {"raw": "02 cc 00 00 30 00 01 00", "x": "ERR32"},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_027", "level": "BB", "title": "SET_MTA address is big-endian", "sdd": [30,37], "ccp": "12.5 p.20 (ASM-3)",
-     "steps": ["CONN", {"raw": "02 cc 00 00 20 00 01 00", "x": "ACK"}, {"m": "DN", "d": "11", "next": "0x20000101"}]},
-    {"id": "CCP_UT_028", "level": "BB", "title": "Repeated SET_MTA re-targets MTA0", "sdd": [37], "ccp": "12.5 p.20",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000100"}, {"m": "DN", "d": "AA", "next": "0x20000101"},
-               {"m": "MTA0", "a": "0x20000100"}, {"m": "DN", "d": "BB", "next": "0x20000101"},
-               {"m": "MTA0", "a": "0x20000100"}, {"m": "UP", "n": 1, "d": "BB"}]},
-    {"id": "CCP_UT_029", "level": "BB", "title": "SET_MTA while not connected is ignored", "sdd": [37,42], "ccp": "12.1 p.15",
-     "steps": [{"raw": "02 cc 00 00 20 00 00 10", "x": "NONE"}, "CONN", {"m": "UP", "n": 1, "x": "ERR32"}]},
-
-    {"id": "CCP_UT_030", "level": "BB", "title": "DNLOAD 5 bytes, MTA0 post-increment, read-back", "sdd": [29,33,34,38], "ccp": "12.6 p.21",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000100"},
-               {"raw": "03 10 05 10 11 12 13 14", "x": "FF 00 10 00 20 00 01 05"},
-               {"m": "MTA0", "a": "0x20000100"}, {"m": "UP", "n": 5, "d": "10 11 12 13 14"}]},
-    {"id": "CCP_UT_031", "level": "BB/WB", "title": "DNLOAD CCP spec example addresses (ext 02, 0x34002000)", "sdd": [7,29,38], "ccp": "12.6 p.21, 12.5 p.20",
-     "overrides": {"CCP_MEMORY_MAP_CONFIG": [[0, 536870912, 4096, true, true], [0, 134217728, 4096, true, false],
-                                             [0, 805306368, 256, false, false], [2, 872423424, 256, true, true]]},
-     "steps": ["CONN",
-               {"raw": "02 23 00 02 34 00 20 00", "x": "FF 00 23 00 00 00 00 00"},
-               {"raw": "03 23 05 10 11 12 13 14", "x": "FF 00 23 02 34 00 20 05"}]},
-    {"id": "CCP_UT_032", "level": "BB", "title": "DNLOAD partial blocks write exactly size bytes", "sdd": [34,38], "ccp": "12.6 p.21",
-     "foreach": {"vars": ["N", "D"], "values": [["1", "AA 00 00 00 00"], ["2", "AA BB 00 00 00"], ["3", "AA BB CC 00 00"], ["4", "AA BB CC DD 00"]]},
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000200"},
-               {"m": "DN", "d": "AA BB CC DD EE", "n": "$N", "x": "FF 00 cc 00 20 00 02 0$N"},
-               {"m": "MTA0", "a": "0x20000200"}, {"m": "UP", "n": 5, "d": "$D"}]},
-    {"id": "CCP_UT_033", "level": "BB", "title": "DNLOAD data extremes", "sdd": [34,38], "ccp": "12.6 p.21",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000280"},
-               {"m": "DN", "d": "00 00 00 00 00", "next": "0x20000285"}, {"m": "DN", "d": "FF FF FF FF FF", "next": "0x2000028A"},
-               {"m": "MTA0", "a": "0x20000280"}, {"m": "UP", "n": 5, "d": "00 00 00 00 00"}, {"m": "UP", "n": 5, "d": "FF FF FF FF FF"}]},
-    {"id": "CCP_UT_034", "level": "BB", "title": "Consecutive DNLOADs accumulate the MTA0 offset", "sdd": [38], "ccp": "12.6 p.21",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000300"},
-               {"m": "DN", "d": "01 02 03 04 05", "next": "0x20000305"}, {"m": "DN", "d": "06 07 08 09 0A", "next": "0x2000030A"},
-               {"m": "DN", "d": "0B 0C 0D", "next": "0x2000030D"},
-               {"m": "MTA0", "a": "0x20000300"}, {"m": "UP", "n": 5, "d": "01 02 03 04 05"}, {"m": "UP", "n": 5, "d": "06 07 08 09 0A"},
-               {"m": "UP", "n": 3, "d": "0B 0C 0D"}]},
-    {"id": "CCP_UT_035", "level": "BB", "title": "DNLOAD size 0 rejected", "sdd": [38,44], "ccp": "16.1 p.48 (ASM-13, RA-5)",
-     "steps": ["CONN", "ARMED", {"raw": "03 cc 00 11 22 33 44 55", "x": "ERR32"}, {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_036", "level": "BB", "title": "DNLOAD size > 5 rejected", "sdd": [5,38,44], "ccp": "12.6 p.21, 16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "N", "values": ["06", "07", "80", "FF"], "steps": [{"raw": "03 cc $N 11 22 33 44 55", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_037", "level": "BB", "title": "DNLOAD without a prior SET_MTA", "sdd": [38], "ccp": "(ASM-13, RA-6)",
-     "steps": ["CONN", {"m": "DN", "d": "55", "x": "ERR32"}, {"m": "MTA0", "a": "0x20000000"}, {"m": "UP", "n": 1, "d": "00"}]},
-    {"id": "CCP_UT_038", "level": "BB", "title": "DNLOAD to ROM denied", "sdd": [7,32,38,44], "ccp": "16.1 p.48",
-     "variants": [
-       {"label": "edge", "steps": ["CONN", "EDGE_ROM", {"m": "DN", "d": "AA BB", "x": "ERR33"}, {"m": "UP", "n": 2, "d": "00 00"}]},
-       {"label": "start", "steps": ["CONN", {"m": "MTA0", "a": "0x08000000"}, {"m": "DN", "d": "01 02 03 04 05", "x": "ERR33"},
-                                    {"m": "UP", "n": 5, "d": "00 00 00 00 00"}]}]},
-    {"id": "CCP_UT_039", "level": "BB", "title": "DNLOAD range crossing the end of RAM rejected", "sdd": [32,38], "ccp": "16.1 p.48",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000FFE"}, {"m": "DN", "d": "A1 A2 A3", "x": "ERR32"}, {"m": "UP", "n": 2, "d": "00 00"}]},
-    {"id": "CCP_UT_040", "level": "BB", "title": "DNLOAD ending exactly at the end of RAM; next block rejected", "sdd": [32,38], "ccp": "12.6 p.21",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000FFE"}, {"m": "DN", "d": "A1 A2", "next": "0x20001000"}, {"m": "DN", "d": "A3", "x": "ERR32"},
-               {"m": "MTA0", "a": "0x20000FFE"}, {"m": "UP", "n": 2, "d": "A1 A2"}]},
-    {"id": "CCP_UT_041", "level": "BB", "title": "DNLOAD uses MTA0 and not MTA1", "sdd": [11,38], "ccp": "12.5 p.20",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000400"}, {"m": "MTA0", "n": 1, "a": "0x20000500"},
-               {"m": "DN", "d": "9C", "next": "0x20000401"},
-               {"m": "MTA0", "a": "0x20000400"}, {"m": "UP", "n": 1, "d": "9C"},
-               {"m": "MTA0", "a": "0x20000500"}, {"m": "UP", "n": 1, "d": "00"}]},
-    {"id": "CCP_UT_042", "level": "BB", "title": "DNLOAD while not connected is ignored", "sdd": [38,42], "ccp": "12.1 p.15",
-     "variants": [
-       {"label": "DISCONNECTED", "steps": [{"raw": "03 cc 01 99 00 00 00 00", "x": "NONE"}, "CONN", {"m": "MTA0", "a": "0x20000000"}, {"m": "UP", "n": 1, "d": "00"}]},
-       {"label": "TEMP_DISCONNECTED", "steps": ["CONN", {"m": "MTA0", "a": "0x20000000"}, "DISC_T", {"raw": "03 cc 01 99 00 00 00 00", "x": "NONE"},
-                                               "CONN", {"m": "UP", "n": 1, "d": "00"}]}]},
-    {"id": "CCP_UT_043", "level": "WB", "title": "DNLOAD to a non-writable, non-readable region (forced MTA0)", "sdd": [32,38], "ccp": "16.1 p.48"},
-    {"id": "CCP_UT_044", "level": "WB", "title": "DNLOAD with forced MTA0 outside any region", "sdd": [32,38], "ccp": "16.1 p.48"},
-
-    {"id": "CCP_UT_045", "level": "BB", "title": "UPLOAD 4 bytes (spec example)", "sdd": [26,39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000100", "d": "10 11 12 13"}, {"m": "MTA0", "a": "0x20000100"},
-               {"raw": "04 23 04 00 00 00 00 00", "x": "FF 00 23 10 11 12 13 00"}]},
-    {"id": "CCP_UT_046", "level": "BB", "title": "UPLOAD sizes 1..5", "sdd": [39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000100", "d": "11 22 33 44 55"},
-               {"loop": {"vars": ["N", "D"], "values": [["1", "11"], ["2", "11 22"], ["3", "11 22 33"], ["4", "11 22 33 44"], ["5", "11 22 33 44 55"]],
-                         "steps": [{"m": "MTA0", "a": "0x20000100"}, {"m": "UP", "n": "$N", "d": "$D"}]}}]},
-    {"id": "CCP_UT_047", "level": "BB", "title": "UPLOAD post-increments MTA0 (new MTA not reported)", "sdd": [39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000100", "d": "01 02 03 04 05 06 07 08 09 0A"}, {"m": "MTA0", "a": "0x20000100"},
-               {"m": "UP", "n": 3, "d": "01 02 03"}, {"m": "UP", "n": 3, "d": "04 05 06"}, {"m": "UP", "n": 4, "d": "07 08 09 0A"}]},
-    {"id": "CCP_UT_048", "level": "BB", "title": "UPLOAD size 0 rejected", "sdd": [39,44], "ccp": "16.1 p.48 (ASM-13)",
-     "steps": ["CONN", "ARMED", {"m": "UP", "n": 0, "x": "ERR32"}, {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_049", "level": "BB", "title": "UPLOAD size > 5 rejected", "sdd": [5,39,44], "ccp": "12.8 p.23, 16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "N", "values": [6, 7, 128, 255], "steps": [{"m": "UP", "n": "$N", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_050", "level": "BB", "title": "UPLOAD without a prior SET_MTA", "sdd": [39], "ccp": "(ASM-13, RA-6)",
-     "steps": ["CONN", {"m": "UP", "n": 1, "x": "ERR32"}]},
-    {"id": "CCP_UT_051", "level": "BB", "title": "UPLOAD range crossing the end of RAM rejected", "sdd": [32,39], "ccp": "16.1 p.48",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000FFE", "d": "A1 A2"}, {"m": "MTA0", "a": "0x20000FFE"},
-               {"m": "UP", "n": 3, "x": "ERR32"}, {"m": "UP", "n": 2, "d": "A1 A2"}]},
-    {"id": "CCP_UT_052", "level": "BB", "title": "UPLOAD ending exactly at the end of RAM; next read rejected", "sdd": [32,39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000FFF", "d": "5E"}, {"m": "MTA0", "a": "0x20000FFF"},
-               {"m": "UP", "n": 1, "d": "5E"}, {"m": "UP", "n": 1, "x": "ERR32"}]},
-    {"id": "CCP_UT_053", "level": "BB", "title": "UPLOAD from ROM (readable)", "sdd": [7,32,39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x08000000"}, {"m": "UP", "n": 5, "d": "00 00 00 00 00"},
-               {"m": "MTA0", "a": "0x08000FFF"}, {"m": "UP", "n": 1, "d": "00"}, {"m": "UP", "n": 1, "x": "ERR32"}]},
-    {"id": "CCP_UT_054", "level": "WB", "title": "UPLOAD from a non-readable region (forced MTA0)", "sdd": [32,39], "ccp": "16.1 p.48"},
-    {"id": "CCP_UT_055", "level": "WB", "title": "UPLOAD with forced MTA0 outside any region", "sdd": [32,39], "ccp": "16.1 p.48"},
-    {"id": "CCP_UT_056", "level": "BB", "title": "UPLOAD ignores CRO bytes 3..7", "sdd": [39], "ccp": "12.8 p.23",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000100", "d": "11 22 33"}, {"m": "MTA0", "a": "0x20000100"},
-               {"raw": "04 cc 03 FF FF FF FF FF", "x": "FF 00 cc 11 22 33 00 00"}]},
-    {"id": "CCP_UT_057", "level": "BB", "title": "UPLOAD uses MTA0 and not MTA1", "sdd": [11,39], "ccp": "12.5 p.20",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000100", "d": "77"}, {"m": "MTA0", "a": "0x20000100"},
-               {"m": "MTA0", "n": 1, "a": "0x20000200"}, {"m": "UP", "n": 1, "d": "77"}]},
-    {"id": "CCP_UT_058", "level": "BB", "title": "UPLOAD while not connected is ignored", "sdd": [39,42], "ccp": "12.1 p.15",
-     "variants": [
-       {"label": "DISCONNECTED", "steps": [{"m": "UP", "n": 5, "x": "NONE"}]},
-       {"label": "TEMP_DISCONNECTED", "steps": ["CONN", "ARMED", "DISC_T", {"m": "UP", "n": 5, "x": "NONE"}, "CONN",
-                                               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]}]},
-
-    {"id": "CCP_UT_059", "level": "BB/WB", "title": "Temporary disconnect (spec example form)", "sdd": [40], "ccp": "12.15 p.30",
-     "steps": ["CONN", {"raw": "07 23 00 00 00 02 00 00", "x": "FF 00 23 00 00 00 00 00"},
-               {"wb_check": {"attr": "ccp_state", "eq": 2}},
-               {"raw": "1B cc 02 01 00 00 00 00", "x": "NONE"}]},
-    {"id": "CCP_UT_060", "level": "BB/WB", "title": "End of session", "sdd": [19,40], "ccp": "12.15 p.30",
-     "steps": ["CONN", {"raw": "07 24 01 00 00 02 00 00", "x": "FF 00 24 00 00 00 00 00"},
-               {"wb_check": {"attr": "ccp_state", "eq": 0}},
-               {"wb_check": {"attr": "ccp_mta", "eq": [null, null]}},
-               {"raw": "1B cc 02 01 00 00 00 00", "x": "NONE"},
-               {"m": "CONN", "c": 5}]},
-    {"id": "CCP_UT_061", "level": "BB", "title": "Invalid DISCONNECT mode rejected", "sdd": [40,44], "ccp": "16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "M", "values": ["02", "7F", "FF"], "steps": [{"raw": "07 cc $M 00 00 02 00 00", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_062", "level": "BB", "title": "DISCONNECT station mismatch rejected", "sdd": [40,44], "ccp": "16.1 p.48",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"vars": ["M", "S"], "values": [["00", "01 02"], ["00", "00 01"], ["00", "00 00"], ["00", "FF FF"],
-                                                        ["01", "01 02"], ["01", "00 01"], ["01", "00 00"], ["01", "FF FF"]],
-                         "steps": [{"raw": "07 cc $M 00 $S 00 00", "x": "ERR32"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_063", "level": "BB", "title": "DISCONNECT station address is little-endian", "sdd": [40], "ccp": "12.15 p.30, 12.1 p.15",
-     "variants": [
-       {"label": "0x0002", "steps": ["CONN", {"raw": "07 cc 00 00 02 00 00 00", "x": "ERR32"},
-                                     {"raw": "1B cc 02 01 00 00 00 00", "x": "FF 00 cc 02 01 00 00 00"}]},
-       {"label": "0x0200", "steps": ["CONN", {"raw": "07 cc 00 00 00 02 00 00", "x": "ACK"}]}]},
-    {"id": "CCP_UT_064", "level": "BB", "title": "DISCONNECT ignores CRO bytes 3, 6, 7", "sdd": [40], "ccp": "12.15 p.30",
-     "steps": ["CONN", {"raw": "07 cc 00 FF 00 02 FF FF", "x": "ACK"}]},
-    {"id": "CCP_UT_065", "level": "BB", "title": "Temporary disconnect retains session data", "sdd": [8,40], "ccp": "12.15 p.30",
-     "steps": ["CONN", "ARMED", "DISC_T", "CONN", {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_066", "level": "BB", "title": "End of session clears MTAs but not memory", "sdd": [12,19,40], "ccp": "12.15 p.30",
-     "steps": ["CONN", {"m": "FILL", "a": "0x20000700", "d": "4C"}, "DISC_E", "CONN",
-               {"m": "UP", "n": 1, "x": "ERR32"}, {"m": "MTA0", "a": "0x20000700"}, {"m": "UP", "n": 1, "d": "4C"}]},
-    {"id": "CCP_UT_067", "level": "BB", "title": "DISCONNECT while not connected is ignored", "sdd": [40,42], "ccp": "12.1 p.15",
-     "variants": [
-       {"label": "DISCONNECTED", "steps": [{"raw": "07 cc 01 00 00 02 00 00", "x": "NONE"}]},
-       {"label": "TEMP_DISCONNECTED", "steps": ["CONN", "ARMED", "DISC_T", {"raw": "07 cc 01 00 00 02 00 00", "x": "NONE"}, "CONN",
-                                               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]}]},
-    {"id": "CCP_UT_068", "level": "BB", "title": "Error response to DISCONNECT keeps the session", "sdd": [40,44], "ccp": "16.1 p.48",
-     "steps": ["CONN", {"raw": "07 cc 02 00 00 02 00 00", "x": "ERR32"}, {"raw": "1B cc 02 01 00 00 00 00", "x": "FF 00 cc 02 01 00 00 00"}]},
-
-    {"id": "CCP_UT_069", "level": "BB", "title": "Valid-but-out-of-scope commands answered 0x30 while connected", "sdd": [17,25,43], "ccp": "10 p.13, 11 p.14 (RA-3)",
-     "steps": ["CONN", "ARMED",
-               {"loop": {"var": "X", "values": ["05","06","08","09","0C","0D","0E","0F","10","11","12","13","14","15","16","17","18","19","20","21","22","23"],
-                         "steps": [{"raw": "$X cc 00 00 00 00 00 00", "x": "ERR30"}]}},
-               {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_070", "level": "BB", "title": "Undefined command codes answered 0x30 while connected", "sdd": [25,43], "ccp": "11 p.14",
-     "steps": ["CONN",
-               {"loop": {"var": "X", "values": ["00","24","30","7F","80","FE","FF"], "steps": [{"raw": "$X cc 00 00 00 00 00 00", "x": "ERR30"}]}},
-               {"loop": {"var": "C", "values": ["00","A5","FF"], "steps": [{"raw": "77 $C 00 00 00 00 00 00", "x": "FF 30 $C 00 00 00 00 00"}]}}]},
-    {"id": "CCP_UT_071", "level": "BB/WB", "title": "All commands but CONNECT ignored when DISCONNECTED", "sdd": [25,42], "ccp": "12.1 p.15",
-     "steps": [{"raw": "02 cc 00 00 20 00 00 10", "x": "NONE"}, {"raw": "03 cc 01 AA 00 00 00 00", "x": "NONE"},
-               {"raw": "04 cc 01 00 00 00 00 00", "x": "NONE"}, {"raw": "07 cc 01 00 00 02 00 00", "x": "NONE"},
-               {"raw": "1B cc 02 01 00 00 00 00", "x": "NONE"}, {"raw": "55 cc 00 00 00 00 00 00", "x": "NONE"},
-               {"wb_check": {"attr": "ccp_diag", "key": "ignored_not_connected", "eq": 6}}]},
-    {"id": "CCP_UT_072", "level": "BB/WB", "title": "All commands but CONNECT ignored when TEMP_DISCONNECTED", "sdd": [25,42], "ccp": "12.15 p.30",
-     "steps": ["CONN", "DISC_T",
-               {"raw": "02 cc 00 00 20 00 00 10", "x": "NONE"}, {"raw": "03 cc 01 AA 00 00 00 00", "x": "NONE"},
-               {"raw": "04 cc 01 00 00 00 00 00", "x": "NONE"}, {"raw": "07 cc 01 00 00 02 00 00", "x": "NONE"},
-               {"raw": "1B cc 02 01 00 00 00 00", "x": "NONE"}, {"raw": "55 cc 00 00 00 00 00 00", "x": "NONE"},
-               {"wb_check": {"attr": "ccp_diag", "key": "ignored_not_connected", "eq": 6}}]},
-    {"id": "CCP_UT_073", "level": "BB", "title": "CTR is echoed in every response type", "sdd": [26,44], "ccp": "7.2.2 p.8",
-     "steps": ["CONN",
-               {"loop": {"var": "C", "values": ["00","01","7F","80","FF"], "steps": [
-                 {"raw": "1B $C 02 01 00 00 00 00", "x": "FF 00 $C 02 01 00 00 00"},
-                 {"raw": "02 $C 00 00 20 00 00 10", "x": "FF 00 $C 00 00 00 00 00"},
-                 {"raw": "02 $C 05 00 20 00 00 10", "x": "FF 32 $C 00 00 00 00 00"},
-                 {"raw": "03 $C 00 00 00 00 00 00", "x": "FF 32 $C 00 00 00 00 00"},
-                 {"raw": "04 $C 09 00 00 00 00 00", "x": "FF 32 $C 00 00 00 00 00"},
-                 {"raw": "77 $C 00 00 00 00 00 00", "x": "FF 30 $C 00 00 00 00 00"},
-                 {"raw": "07 $C 05 00 00 02 00 00", "x": "FF 32 $C 00 00 00 00 00"}]}}]},
-    {"id": "CCP_UT_074", "level": "BB", "title": "Error responses have no side effects", "sdd": [44], "ccp": "16.1 p.48 (ASM-16)",
-     "foreach": {"vars": ["R", "X"], "values": [["02 cc 05 00 20 00 00 10", "ERR32"], ["03 cc 00 11 22 33 44 55", "ERR32"],
-                                                ["04 cc 06 00 00 00 00 00", "ERR32"], ["77 cc 00 00 00 00 00 00", "ERR30"],
-                                                ["07 cc 05 00 00 02 00 00", "ERR32"]]},
-     "steps": ["CONN", "ARMED", {"raw": "$R", "x": "$X"}, {"m": "UP", "n": 5, "d": "01 02 03 04 05"}]},
-    {"id": "CCP_UT_075", "level": "WB", "title": "Dispatch table has exactly the six baseline handlers", "sdd": [17], "ccp": "10 p.13"},
-    {"id": "CCP_UT_076", "level": "WB", "title": "ccp_dispatch_cro return contract", "sdd": [25,35], "ccp": "12.1 p.15"},
-
-    {"id": "CCP_UT_077", "level": "BB", "title": "Frames on other CAN IDs are ignored", "sdd": [21,41], "ccp": "7.1 p.6",
-     "steps": [{"loop": {"var": "I", "values": ["0x0211", "0x0212", "0x020F", "0x0000", "0x07FF"],
-                         "steps": [{"raw": "01 01 00 02 00 00 00 00", "id": "$I", "x": "NONE"}]}},
-               {"raw": "01 01 00 02 00 00 00 00", "x": "FF 00 01 00 00 00 00 00"}]},
-    {"id": "CCP_UT_078", "level": "BB/WB", "title": "CRO with DLC != 8 discarded", "sdd": [21,41], "ccp": "7.2.1 p.7 (ASM-15)",
-     "steps": [{"loop": {"var": "F", "values": ["01", "01 01", "01 01 00", "01 01 00 02", "01 01 00 02 00", "01 01 00 02 00 00", "01 01 00 02 00 00 00"],
-                         "steps": [{"raw": "$F", "x": "NONE"}]}},
-               {"wb_check": {"attr": "ccp_diag", "key": "rx_discarded", "eq": 7}},
-               {"wb_check": {"attr": "cro_queue", "len": 0}},
-               {"raw": "1B 02 02 01 00 00 00 00", "x": "NONE"},
-               {"m": "CONN", "c": 9}]},
-    {"id": "CCP_UT_079", "level": "WB", "title": "CRO bytes outside 0..255 and 9-byte frames discarded", "sdd": [21,41], "ccp": "(ASM-15)"},
-    {"id": "CCP_UT_080", "level": "WB", "title": "No frame pending", "sdd": [21,46], "ccp": "-"},
-    {"id": "CCP_UT_081", "level": "WB", "title": "Valid CRO is enqueued as a copy", "sdd": [13,21,22], "ccp": "7.2.1 p.7"},
-    {"id": "CCP_UT_082", "level": "WB", "title": "ccp_cro_dequeue FIFO and empty behavior", "sdd": [13,22,23], "ccp": "-"},
-    {"id": "CCP_UT_083", "level": "WB", "title": "One background iteration processes at most one command, in FIFO order", "sdd": [20,24], "ccp": "6.1 p.5"},
-    {"id": "CCP_UT_084", "level": "WB", "title": "Per-iteration HAL budget", "sdd": [20,45,46], "ccp": "-"},
-    {"id": "CCP_UT_085", "level": "WB", "title": "Queue overflow while connected -> BUSY DTO", "sdd": [13,21,22,44], "ccp": "11 p.14"},
-    {"id": "CCP_UT_086", "level": "WB", "title": "Queue overflow while not connected -> no BUSY", "sdd": [13,21,42], "ccp": "-"},
-    {"id": "CCP_UT_087", "level": "WB", "title": "BUSY write rejected -> tx_dropped", "sdd": [16,21], "ccp": "11 p.14"},
-    {"id": "CCP_UT_088", "level": "WB", "title": "No BUSY while a DTO is pending", "sdd": [14,21], "ccp": "-"},
-    {"id": "CCP_UT_089", "level": "WB", "title": "ccp_cro_enqueue capacity boundary", "sdd": [13,22], "ccp": "-"},
-    {"id": "CCP_UT_090", "level": "WB", "title": "ccp_send_dto accepted", "sdd": [27,46], "ccp": "-"},
-    {"id": "CCP_UT_091", "level": "WB", "title": "ccp_send_dto rejected -> pending", "sdd": [14,15,27], "ccp": "-"},
-    {"id": "CCP_UT_092", "level": "WB", "title": "Rejected DTO is retried and delivered", "sdd": [14,15,20,28], "ccp": "11 p.14"},
-    {"id": "CCP_UT_093", "level": "WB", "title": "DTO dropped after CCP_TX_MAX_ATTEMPTS", "sdd": [15,16,28], "ccp": "11 p.14 (ASM-7, ASM-8)"},
-    {"id": "CCP_UT_094", "level": "WB", "title": "No new command while a DTO is pending", "sdd": [14,20,24], "ccp": "-"},
-    {"id": "CCP_UT_095", "level": "WB", "title": "ccp_flush_pending_dto with nothing pending", "sdd": [28], "ccp": "-"},
-    {"id": "CCP_UT_096", "level": "WB", "title": "ccp_process_next_command empty queue / no response", "sdd": [24], "ccp": "-"},
-    {"id": "CCP_UT_097", "level": "BB", "title": "Every DTO uses CCP_DTO_CAN_ID and DLC 8", "sdd": [3,26,27], "ccp": "7.2.2 p.8",
-     "steps": ["CONN", {"m": "MTA0", "a": "0x20000000"}, {"m": "UP", "n": 1, "d": "00"}, {"raw": "77 cc 00 00 00 00 00 00", "x": "ERR30"}]},
-
-    {"id": "CCP_UT_098", "level": "WB", "title": "ccp_build_dto valid inputs", "sdd": [26], "ccp": "7.2.2 p.8"},
-    {"id": "CCP_UT_099", "level": "WB", "title": "ccp_build_dto invalid inputs", "sdd": [26], "ccp": "-"},
-    {"id": "CCP_UT_100", "level": "WB", "title": "ccp_encode_address / ccp_decode_address", "sdd": [29,30], "ccp": "12.5 p.20, 12.6 p.21 (ASM-3)"},
-    {"id": "CCP_UT_101", "level": "WB", "title": "Memory services: region lookup, access check, read/write", "sdd": [9,12,31,32,33,34], "ccp": "16.1 p.48"},
-    {"id": "CCP_UT_102", "level": "-", "title": "Response timing (SW_SDD_45, CCP 10 p.13)", "sdd": [45], "ccp": "10 p.13",
-     "status": "NOT_TESTABLE",
-     "reason": "5 ms call period / 25 ms ACK time-out are platform integration requirements; only the structural budget (CCP_UT_084) is verified."},
-    {"id": "CCP_UT_103", "level": "BB", "title": "Complete session scenario", "sdd": [2,35,36,37,38,39,40], "ccp": "12.1, 12.5, 12.6, 12.8, 12.15, 12.28",
-     "steps": ["CONN", {"cmd": "GET_CCP_VERSION", "p": {"main": 2, "release": 1}, "x": "FF 00 cc 02 01 00 00 00"},
-               {"m": "MTA0", "a": "0x20000A00"}, {"m": "DN", "d": "DE AD BE EF 01", "next": "0x20000A05"},
-               {"m": "MTA0", "a": "0x20000A00"}, {"m": "UP", "n": 5, "d": "DE AD BE EF 01"},
-               "DISC_E", {"raw": "1B cc 02 01 00 00 00 00", "x": "NONE"}, "CONN",
-               {"m": "MTA0", "a": "0x20000A00"}, {"m": "UP", "n": 2, "d": "DE AD"}]},
-    {"id": "CCP_UT_104", "level": "harness", "title": "Runner isolation and result reporting", "sdd": [], "ccp": "-", "handler": "order_independence"}
+    {
+      "id": "CCP_UT_001", "title": "CONNECT, specification example",
+      "sdd": ["SW_SDD_15", "SW_SDD_16"], "spec": ["CCP 12.1 p.15"],
+      "steps": [
+        {"raw": [1, 69, 0, 2, 0, 0, 0, 0], "ctr": 69, "expect": [255, 0, 69, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_002", "title": "CONNECT while already connected is acknowledged",
+      "sdd": ["SW_SDD_16"], "spec": ["CCP 12.1 p.15"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_003", "title": "CONNECT ignores don't-care bytes",
+      "sdd": ["SW_SDD_16"], "spec": ["CCP 12.1 p.15"],
+      "steps": [
+        {"raw": [1, 16, 0, 2, 170, 187, 204, 221], "expect": [255, 0, 16, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_004", "title": "CTR echoed at boundary values",
+      "sdd": ["SW_SDD_15", "SW_SDD_16", "SW_SDD_17"], "spec": ["CCP 7.2.2 p.8"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 0, "expect": [255, 0, 0, null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "ctr": 255, "params": {"major": 2, "minor": 1}, "expect": [255, 0, 255, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_005", "title": "CONNECT to a foreign station gets no response and does not connect",
+      "sdd": ["SW_SDD_16", "SW_SDD_25"], "spec": ["CCP 12.1 p.15", "AS-6"],
+      "steps": [
+        {"cmd": "CONNECT", "params": {"station": "0x0201"}, "expect": "none"},
+        {"cmd": "GET_CCP_VERSION", "expect": "none"}
+      ]
+    },
+    {
+      "id": "CCP_UT_006", "title": "CONNECT to a foreign station disconnects an active session",
+      "sdd": ["SW_SDD_16", "SW_SDD_25", "SW_SDD_27"], "spec": ["CCP 12.1 p.15", "AS-18"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "params": {"station": "0x0300"}, "expect": "none"},
+        {"cmd": "GET_CCP_VERSION", "expect": "none"},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "expect": [255, 0, "ctr", 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_007", "title": "MTA retained across CONNECT to a foreign station",
+      "sdd": ["SW_SDD_3", "SW_SDD_16", "SW_SDD_19"], "spec": ["CCP 12.1 p.15", "CCP 12.15 p.30", "AS-18"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 3, "d0": "0x11", "d1": "0x22", "d2": "0x33"}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 3]},
+        {"cmd": "CONNECT", "params": {"station": "0x0300"}, "expect": "none"},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 1, "d0": "0x44"}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 4]}
+      ]
+    },
+    {
+      "id": "CCP_UT_008", "title": "All commands before CONNECT are ignored",
+      "sdd": ["SW_SDD_2", "SW_SDD_14", "SW_SDD_25"], "spec": ["CCP 12.1 p.15"],
+      "steps": [
+        {"cmd": "GET_CCP_VERSION", "expect": "none"},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": "none"},
+        {"cmd": "DNLOAD", "params": {"size": 1, "d0": "0xAA"}, "expect": "none"},
+        {"cmd": "UPLOAD", "params": {"size": 1}, "expect": "none"},
+        {"cmd": "DISCONNECT", "params": {"mode": 0}, "expect": "none"},
+        {"raw": [238, 6, 0, 0, 0, 0, 0, 0], "expect": "none"}
+      ]
+    },
+    {
+      "id": "CCP_UT_009", "title": "GET_CCP_VERSION, specification example",
+      "sdd": ["SW_SDD_17"], "spec": ["CCP 12.28 p.43"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [27, 39, 2, 1, 0, 0, 0, 0], "expect": [255, 0, 39, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_010", "title": "Different desired versions still get the implemented version",
+      "sdd": ["SW_SDD_17"], "spec": ["CCP 8/9 p.12", "AS-9"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "params": {"major": 1, "minor": 0}, "expect": [255, 0, "ctr", 2, 1, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "params": {"major": 255, "minor": 255}, "expect": [255, 0, "ctr", 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_011", "title": "GET_CCP_VERSION does not alter state",
+      "sdd": ["SW_SDD_3", "SW_SDD_17"], "spec": ["CCP 12.28 p.43"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "expect": [255, 0, "ctr", 2, 1, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, "ctr", 0, 0, 0, 32, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_012", "title": "SET_MTA, valid MTA0",
+      "sdd": ["SW_SDD_18"], "spec": ["CCP 12.5 p.20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_013", "title": "SET_MTA, valid MTA1",
+      "sdd": ["SW_SDD_3", "SW_SDD_18"], "spec": ["CCP 12.5 p.20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 1, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, "ctr", null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_014", "title": "SET_MTA, MTA number 2 rejected",
+      "sdd": ["SW_SDD_18"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 3, "params": {"mta": 2, "ext": 0, "address": "0x00001000"}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_015", "title": "SET_MTA, MTA number 0xFF rejected",
+      "sdd": ["SW_SDD_18"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 3, "params": {"mta": 255, "ext": 0, "address": "0x00001000"}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_016", "title": "SET_MTA, address 0x00010000 (one past memory) rejected",
+      "sdd": ["SW_SDD_18", "SW_SDD_22"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 5, "params": {"mta": 0, "ext": 0, "address": "0x00010000"}, "expect": [255, 50, 5, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_017", "title": "SET_MTA, specification example address (ext 2, 0x34002000) is outside the ECU map",
+      "sdd": ["SW_SDD_18", "SW_SDD_22"], "spec": ["CCP 12.5 p.20", "CCP 16.1 p.48", "AS-5"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [2, 35, 0, 2, 52, 0, 32, 0], "expect": [255, 50, 35, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_018", "title": "SET_MTA, non-zero extension 1 rejected",
+      "sdd": ["SW_SDD_18", "SW_SDD_22"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 6, "params": {"mta": 0, "ext": 1, "address": "0x00001000"}, "expect": [255, 50, 6, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_019", "title": "SET_MTA, highest valid address 0x0000FFFF",
+      "sdd": ["SW_SDD_18", "SW_SDD_22"], "spec": ["CCP 12.5 p.20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x0000FFFF"}, "expect": [255, 0, "ctr", null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_020", "title": "SET_MTA, address 0 (start of read-only area) is accepted",
+      "sdd": ["SW_SDD_18", "SW_SDD_22"], "spec": ["CCP 12.5 p.20", "AS-11"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00000000"}, "expect": [255, 0, "ctr", null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_021", "title": "A rejected SET_MTA leaves the previous MTA0",
+      "sdd": ["SW_SDD_18", "SW_SDD_19"], "spec": ["CCP 12.5 p.20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 3, "params": {"mta": 0, "ext": 0, "address": "0x00010000"}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 4, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 4, 0, 0, 0, 32, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_022", "title": "MTA1 does not define MTA0",
+      "sdd": ["SW_SDD_3", "SW_SDD_18", "SW_SDD_19"], "spec": ["CCP 12.5 p.20", "AS-8"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 1, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_023", "title": "A new SET_MTA replaces the previous MTA0",
+      "sdd": ["SW_SDD_3", "SW_SDD_18", "SW_SDD_19"], "spec": ["CCP 12.5 p.20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001800"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 4, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 4, 0, 0, 0, 24, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_024", "title": "DNLOAD of 5 bytes: post-incremented MTA0 and data stored",
+      "sdd": ["SW_SDD_19", "SW_SDD_20"], "spec": ["CCP 12.6 p.21"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 5, "d0": "0x10", "d1": "0x11", "d2": "0x12", "d3": "0x13", "d4": "0x14"}, "expect": [255, 0, 3, 0, 0, 0, 16, 5]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 5, "params": {"size": 5}, "expect": [255, 0, 5, 16, 17, 18, 19, 20]}
+      ]
+    },
+    {
+      "id": "CCP_UT_025", "title": "DNLOAD of 1 byte",
+      "sdd": ["SW_SDD_19"], "spec": ["CCP 12.6 p.21"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 1, "d0": "0xAB"}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_026", "title": "DNLOAD size 0 rejected, MTA0 unchanged",
+      "sdd": ["SW_SDD_19"], "spec": ["CCP 16.1 p.48", "AS-7"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 0}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 4, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 4, 0, 0, 0, 16, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_027", "title": "DNLOAD size 6 rejected, memory and MTA0 unchanged",
+      "sdd": ["SW_SDD_19", "SW_SDD_20"], "spec": ["CCP 12.6 p.21", "CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [3, 3, 6, 1, 2, 3, 4, 5], "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 1}, "expect": [255, 0, 4, 0, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_028", "title": "DNLOAD size 255 rejected",
+      "sdd": ["SW_SDD_19"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 255, "d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_029", "title": "DNLOAD with MTA0 undefined",
+      "sdd": ["SW_SDD_3", "SW_SDD_19"], "spec": ["AS-8"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 2, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 50, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_030", "title": "DNLOAD into read-only memory is denied, nothing changes",
+      "sdd": ["SW_SDD_19", "SW_SDD_22"], "spec": ["CCP 16.1 p.48", "CCP 11 p.14"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00000010"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 2, "d0": "0x55", "d1": "0x66"}, "expect": [255, 51, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 2}, "expect": [255, 0, 4, 0, 0, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_031", "title": "DNLOAD crossing from read-only into RAM is denied",
+      "sdd": ["SW_SDD_19", "SW_SDD_22"], "spec": ["CCP 16.1 p.48", "AS-5"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x000000FE"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 5, "d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5}, "expect": [255, 51, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 5}, "expect": [255, 0, 4, 0, 0, 0, 0, 0]}
+      ]
+    },
+    {
+      "id": "CCP_UT_032", "title": "DNLOAD running past the end of memory is rejected",
+      "sdd": ["SW_SDD_19", "SW_SDD_22"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x0000FFFE"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 3, "d0": 1, "d1": 2, "d2": 3}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 2}, "expect": [255, 0, 4, 0, 0, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_033", "title": "DNLOAD of the last byte; MTA0 then points past memory",
+      "sdd": ["SW_SDD_19", "SW_SDD_20", "SW_SDD_22"], "spec": ["CCP 12.6 p.21"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x0000FFFF"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 3, "params": {"size": 1, "d0": "0x7E"}, "expect": [255, 0, 3, 0, 0, 1, 0, 0]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 1}, "expect": [255, 50, 4, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x0000FFFF"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 6, "params": {"size": 1}, "expect": [255, 0, 6, 126, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_034", "title": "Consecutive downloads continue at the incremented MTA0",
+      "sdd": ["SW_SDD_19", "SW_SDD_20"], "spec": ["CCP 12.6 p.21", "CCP 12.8 p.23", "CCP 14.2/14.3 p.45"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 5, "d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 5]},
+        {"cmd": "DNLOAD", "params": {"size": 5, "d0": 6, "d1": 7, "d2": 8, "d3": 9, "d4": 10}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 10]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 5}, "expect": [255, 0, "ctr", 1, 2, 3, 4, 5]},
+        {"cmd": "UPLOAD", "params": {"size": 5}, "expect": [255, 0, "ctr", 6, 7, 8, 9, 10]}
+      ]
+    },
+    {
+      "id": "CCP_UT_035", "title": "Data bytes beyond size are not written",
+      "sdd": ["SW_SDD_19"], "spec": ["CCP 12.6 p.21"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 2, "d0": "0xAA", "d1": "0xBB", "d2": "0xCC", "d3": "0xDD", "d4": "0xEE"}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 2]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 3}, "expect": [255, 0, "ctr", 170, 187, 0, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_036", "title": "UPLOAD from untouched RAM returns zeros",
+      "sdd": ["SW_SDD_4", "SW_SDD_20"], "spec": ["CCP 12.8 p.23"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 4}, "expect": [255, 0, "ctr", 0, 0, 0, 0, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_037", "title": "UPLOAD returns downloaded data and post-increments MTA0",
+      "sdd": ["SW_SDD_19", "SW_SDD_20"], "spec": ["CCP 12.8 p.23"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 5, "d0": "0x10", "d1": "0x11", "d2": "0x12", "d3": "0x13", "d4": "0x14"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 5, "params": {"size": 4}, "expect": [255, 0, 5, 16, 17, 18, 19, null]},
+        {"cmd": "UPLOAD", "ctr": 6, "params": {"size": 1}, "expect": [255, 0, 6, 20, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_038", "title": "UPLOAD of the maximum block of 5 bytes",
+      "sdd": ["SW_SDD_20"], "spec": ["CCP 12.8 p.23"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 5, "d0": "0xA1", "d1": "0xA2", "d2": "0xA3", "d3": "0xA4", "d4": "0xA5"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 5}, "expect": [255, 0, "ctr", 161, 162, 163, 164, 165]}
+      ]
+    },
+    {
+      "id": "CCP_UT_039", "title": "UPLOAD size 6 rejected",
+      "sdd": ["SW_SDD_20"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 3, "params": {"size": 6}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_040", "title": "UPLOAD size 0 rejected",
+      "sdd": ["SW_SDD_20"], "spec": ["AS-7"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 3, "params": {"size": 0}, "expect": [255, 50, 3, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_041", "title": "UPLOAD with MTA0 undefined",
+      "sdd": ["SW_SDD_3", "SW_SDD_20"], "spec": ["AS-8"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 2, "params": {"size": 1}, "expect": [255, 50, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_042", "title": "Read-only memory is readable",
+      "sdd": ["SW_SDD_20"], "spec": ["AS-11"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00000000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 5}, "expect": [255, 0, "ctr", 0, 0, 0, 0, 0]}
+      ]
+    },
+    {
+      "id": "CCP_UT_043", "title": "UPLOAD running past the end of memory is rejected, MTA0 unchanged",
+      "sdd": ["SW_SDD_20", "SW_SDD_22"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x0000FFFE"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 3, "params": {"size": 3}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 2}, "expect": [255, 0, 4, 0, 0, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_044", "title": "UPLOAD across the read-only/RAM boundary",
+      "sdd": ["SW_SDD_20", "SW_SDD_22"], "spec": ["AS-5", "AS-11"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x000000FE"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 4}, "expect": [255, 0, "ctr", 0, 0, 0, 0, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_045", "title": "DISCONNECT temporary",
+      "sdd": ["SW_SDD_21", "SW_SDD_25"], "spec": ["CCP 12.15 p.30"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [7, 35, 0, 0, 0, 2, 0, 0], "expect": [255, 0, 35, null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "expect": "none"}
+      ]
+    },
+    {
+      "id": "CCP_UT_046", "title": "Temporary DISCONNECT retains MTA0",
+      "sdd": ["SW_SDD_3", "SW_SDD_21"], "spec": ["CCP 12.15 p.30"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "params": {"mode": 0}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 5, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 5, 0, 0, 0, 48, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_047", "title": "End of session resets MTA0 and disconnects",
+      "sdd": ["SW_SDD_3", "SW_SDD_21"], "spec": ["CCP 12.15 p.30", "AS-20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "params": {"mode": 1}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "expect": "none"},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 6, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 50, 6, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 7, "params": {"size": 1}, "expect": [255, 50, 7, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_048", "title": "End of session keeps memory contents",
+      "sdd": ["SW_SDD_4", "SW_SDD_21"], "spec": ["AS-20"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 1, "d0": "0x5A"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "params": {"mode": 1}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 7, "params": {"size": 1}, "expect": [255, 0, 7, 90, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_049", "title": "DISCONNECT invalid mode rejected, session stays connected",
+      "sdd": ["SW_SDD_21"], "spec": ["CCP 16.1 p.48"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "ctr": 2, "params": {"mode": 2}, "expect": [255, 50, 2, null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "ctr": 3, "params": {"mode": 255}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "ctr": 4, "expect": [255, 0, 4, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_050", "title": "DISCONNECT invalid station address rejected, session stays connected",
+      "sdd": ["SW_SDD_21"], "spec": ["CCP 16.1 p.48", "AS-19"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "ctr": 2, "params": {"mode": 0, "station": "0x0201"}, "expect": [255, 50, 2, null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "ctr": 3, "params": {"mode": 1, "station": "0x0000"}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "ctr": 4, "expect": [255, 0, 4, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_051", "title": "Reconnect after disconnect",
+      "sdd": ["SW_SDD_16", "SW_SDD_21"], "spec": ["CCP 12.1 p.15", "CCP 12.15 p.30"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "params": {"mode": 0}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "params": {"mode": 1}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "ctr": 6, "expect": [255, 0, 6, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_052", "title": "DISCONNECT ignores don't-care bytes",
+      "sdd": ["SW_SDD_21"], "spec": ["CCP 12.15 p.30"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [7, 2, 0, 170, 0, 2, 187, 204], "expect": [255, 0, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_053", "title": "Unknown command code",
+      "sdd": ["SW_SDD_14", "SW_SDD_25"], "spec": ["CCP 11 p.14"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [238, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_054", "title": "Defined but unsupported command EXCHANGE_ID",
+      "sdd": ["SW_SDD_14"], "spec": ["CCP 10 p.13", "CCP 11 p.14", "AS-10"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [23, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_055", "title": "Other unsupported command codes",
+      "sdd": ["SW_SDD_14"], "spec": ["CCP 10 p.13", "AS-10"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [0, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [5, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [6, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [15, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [35, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [255, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_056", "title": "An unknown command does not change state",
+      "sdd": ["SW_SDD_3", "SW_SDD_14"], "spec": ["CCP 11 p.14"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [238, 3, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 3, null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 4, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 4, 0, 0, 0, 16, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_057", "title": "CRO on a wrong CAN ID is ignored",
+      "sdd": ["SW_SDD_11", "SW_SDD_25"], "spec": ["CCP 7.1 p.6"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [27, 2, 2, 1, 0, 0, 0, 0], "can_id": 529, "expect": "none"},
+        {"raw": [27, 2, 2, 1, 0, 0, 0, 0], "can_id": 2047, "expect": "none"},
+        {"raw": [27, 2, 2, 1, 0, 0, 0, 0], "can_id": 0, "expect": "none"},
+        {"raw": [27, 3, 2, 1, 0, 0, 0, 0], "expect": [255, 0, 3, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_058", "title": "CRO with length other than 8 is ignored",
+      "sdd": ["SW_SDD_11", "SW_SDD_25"], "spec": ["CCP 7.2.1 p.7", "AS-4"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"raw": [27, 2, 2, 1, 0, 0, 0], "expect": "none"},
+        {"raw": [27], "expect": "none"},
+        {"raw": [27, 3, 2, 1, 0, 0, 0, 0], "expect": [255, 0, 3, 2, 1, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_059", "title": "Back-to-back CROs are answered in order",
+      "sdd": ["SW_SDD_5", "SW_SDD_10", "SW_SDD_13"], "spec": ["CCP 6.1 p.5"],
+      "steps": [
+        {"burst": [
+          {"cmd": "CONNECT", "ctr": 97, "expect": [255, 0, 97, null, null, null, null, null]},
+          {"cmd": "SET_MTA", "ctr": 98, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 98, null, null, null, null, null]},
+          {"cmd": "DNLOAD", "ctr": 99, "params": {"size": 3, "d0": 1, "d1": 2, "d2": 3}, "expect": [255, 0, 99, 0, 0, 0, 16, 3]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 100, "expect": [255, 0, 100, 2, 1, null, null, null]}
+        ]}
+      ]
+    },
+    {
+      "id": "CCP_UT_060", "title": "Burst longer than the CRO queue (17 CROs) is fully answered in order",
+      "sdd": ["SW_SDD_5", "SW_SDD_10", "SW_SDD_11"], "spec": ["CCP 6.1 p.5"],
+      "steps": [
+        {"burst": [
+          {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 2, "expect": [255, 0, 2, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 3, "expect": [255, 0, 3, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 4, "expect": [255, 0, 4, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 5, "expect": [255, 0, 5, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 6, "expect": [255, 0, 6, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 7, "expect": [255, 0, 7, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 8, "expect": [255, 0, 8, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 9, "expect": [255, 0, 9, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 10, "expect": [255, 0, 10, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 11, "expect": [255, 0, 11, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 12, "expect": [255, 0, 12, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 13, "expect": [255, 0, 13, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 14, "expect": [255, 0, 14, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 15, "expect": [255, 0, 15, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 16, "expect": [255, 0, 16, 2, 1, null, null, null]},
+          {"cmd": "GET_CCP_VERSION", "ctr": 17, "expect": [255, 0, 17, 2, 1, null, null, null]}
+        ]}
+      ]
+    },
+    {
+      "id": "CCP_UT_061", "title": "Tester command definitions encode the specification examples",
+      "sdd": ["SW_SDD_32", "SW_SDD_33"],
+      "spec": ["CCP 12.1 p.15", "CCP 12.28 p.43", "CCP 12.5 p.20", "CCP 12.6 p.21", "CCP 12.8 p.23", "CCP 12.15 p.30"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 69, "params": {"station": "0x0200"}, "expect_cro": [1, 69, 0, 2, 0, 0, 0, 0], "expect": [255, 0, 69, null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "ctr": 39, "params": {"major": 2, "minor": 1}, "expect_cro": [27, 39, 2, 1, 0, 0, 0, 0], "expect": [255, 0, 39, 2, 1, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 35, "params": {"mta": 0, "ext": 2, "address": "0x34002000"}, "expect_cro": [2, 35, 0, 2, 52, 0, 32, 0], "expect": [255, 50, 35, null, null, null, null, null]},
+        {"cmd": "DNLOAD", "ctr": 35, "params": {"size": 5, "d0": "0x10", "d1": "0x11", "d2": "0x12", "d3": "0x13", "d4": "0x14"}, "expect_cro": [3, 35, 5, 16, 17, 18, 19, 20], "expect": [255, 50, 35, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 35, "params": {"size": 4}, "expect_cro": [4, 35, 4, 0, 0, 0, 0, 0], "expect": [255, 50, 35, null, null, null, null, null]},
+        {"cmd": "DISCONNECT", "ctr": 35, "params": {"mode": 0, "station": "0x0208"}, "expect_cro": [7, 35, 0, 0, 8, 2, 0, 0], "expect": [255, 50, 35, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_062", "title": "Calibration use case: log-in, block download, block upload, disconnect",
+      "sdd": ["SW_SDD_16", "SW_SDD_17", "SW_SDD_18", "SW_SDD_19", "SW_SDD_20", "SW_SDD_21"],
+      "spec": ["CCP 14.1 p.45", "CCP 14.2 p.45", "CCP 14.3 p.45"],
+      "steps": [
+        {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "GET_CCP_VERSION", "params": {"major": 2, "minor": 1}, "expect": [255, 0, "ctr", 2, 1, null, null, null]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "DNLOAD", "params": {"size": 5, "d0": "0x10", "d1": "0x11", "d2": "0x12", "d3": "0x13", "d4": "0x14"}, "expect": [255, 0, "ctr", 0, 0, 0, 16, 5]},
+        {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
+        {"cmd": "UPLOAD", "params": {"size": 5}, "expect": [255, 0, "ctr", 16, 17, 18, 19, 20]},
+        {"cmd": "DISCONNECT", "params": {"mode": 1}, "expect": [255, 0, "ctr", null, null, null, null, null]}
+      ]
+    }
   ]
 }

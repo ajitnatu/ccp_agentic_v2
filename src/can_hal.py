@@ -1,65 +1,70 @@
-"""Host-test implementation of the platform CAN HAL (SW_SDD §2.3, SW_SDD_46).
+"""Host-test implementation of the CAN HAL (SDD SW_SDD_7, 8, 31).
 
-The signatures and semantics of ``hal_can_read`` / ``hal_can_write`` are those fixed
-by the approved SDD. Frames are carried over ``ccp_ipc`` so that the ECU and the
-tester simulator run as separate processes. A production ECU replaces this whole
-module with its real CAN driver; ``ccp_ecu`` depends only on the two functions.
-
-Call ``configure()`` once per process before the first HAL call.
+This module simulates the platform CAN driver on a PC by forwarding frames
+through a ccp_ipc endpoint. On the target it is replaced by the real driver.
 """
-
 from typing import List, Optional, Tuple
 
 import ccp_ipc
 
-_link: Optional[ccp_ipc.FrameLink] = None
+_endpoint = None
 
 
-def configure(
-    role: str,
-    host: str = ccp_ipc.DEFAULT_HOST,
-    port: int = ccp_ipc.DEFAULT_PORT,
-    connect_timeout: float = 5.0,
-) -> None:
-    """Open the simulated bus. role is "ecu" (listens) or "tester" (connects)."""
-    global _link
-    close()
-    link = ccp_ipc.FrameLink(role, host, port)
-    link.open(connect_timeout)
-    _link = link
+def configure(endpoint) -> None:
+    """Select the ccp_ipc endpoint used by the HAL (host test only)."""
+    global _endpoint
+    _endpoint = endpoint
 
 
-def close() -> None:
-    """Close the simulated bus (host-test helper, not part of the HAL contract)."""
-    global _link
-    if _link is not None:
-        _link.close()
-        _link = None
+def _get_endpoint():
+    global _endpoint
+    if _endpoint is None:
+        _endpoint = ccp_ipc.UdpEndpoint(ccp_ipc.DEFAULT_ECU_PORT, ccp_ipc.DEFAULT_TESTER_PORT)
+    return _endpoint
 
 
 def hal_can_read() -> Tuple[List[int], int]:
-    """Read the next available CAN frame from the (simulated) CAN driver.
+    """Read the next available CAN frame from the low-level CAN driver.
+
+    Parameters:
+        None.
 
     Returns:
-        (buff, can_id). ``buff`` is empty if no frame is pending, in which case
-        ``can_id`` is unspecified (0 is returned). Non-blocking; consumes at most one frame.
+        Tuple[List[int], int]: (buff, can_id)
+
+        buff (List[int]): At most 8 integers in the range 0..255.
+            The list is empty if no CAN frame is pending; otherwise it
+            contains only the received frame's data bytes.
+        can_id (int): 11-bit CAN identifier in 0x000..0x7FF (0 if no frame).
+
+    Notes:
+        - Non-blocking; each call consumes at most one frame.
+        - Intended to be called repeatedly from the main background loop.
     """
-    if _link is None:
-        return [], 0
-    frame = _link.recv()
+    frame: Optional[Tuple[int, List[int]]] = _get_endpoint().recv(0.0)
     if frame is None:
         return [], 0
     can_id, data = frame
-    return data, can_id
+    return list(data), can_id
 
 
 def hal_can_write(buff: List[int], can_id: int) -> bool:
-    """Pass a CAN frame to the (simulated) CAN driver.
+    """Pass a CAN frame to the low-level CAN driver for transmission.
+
+    Parameters:
+        buff (List[int]): At most 8 integer bytes (0..255); not modified.
+        can_id (int): 11-bit CAN identifier (0x000..0x7FF).
 
     Returns:
-        True if accepted for transmission; False if rejected (no peer connected,
-        link congested, or invalid frame). Non-blocking; ``buff`` is not modified.
+        bool: True if accepted for transmission; False if rejected
+        (invalid frame or transmit failure). On False, no frame was queued.
+
+    Notes:
+        - Non-blocking.
+        - True indicates driver acceptance, not completed bus delivery.
     """
-    if _link is None:
+    if len(buff) > 8 or any(not isinstance(b, int) or not 0 <= b <= 255 for b in buff):
         return False
-    return _link.send(can_id, list(buff))
+    if not isinstance(can_id, int) or not 0 <= can_id <= 0x7FF:
+        return False
+    return _get_endpoint().send(can_id, list(buff))
