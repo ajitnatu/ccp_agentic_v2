@@ -1,10 +1,10 @@
 # CCP ECU (Python) — source and host test harness
 
-ECU-side implementation of CCP 2.1 for the six commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, DISCONNECT. Design: [docs/sdd/CCP_sdd_ecu_python.md](../docs/sdd/CCP_sdd_ecu_python.md).
+ECU-side implementation of CCP 2.1 for the seven commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, SHORT_UP, DISCONNECT. Design: [docs/sdd/CCP_sdd_ecu_python.md](../docs/sdd/CCP_sdd_ecu_python.md).
 
 | File | Role | SDD |
 | --- | --- | --- |
-| `ccp_ecu.py` | Production ECU module (`ccp_init`, `ccp_background`, command handlers). `main()` is a host launcher only. | SW_SDD_1–29 |
+| `ccp_ecu.py` | Production ECU module (`ccp_init`, `ccp_background`, command handlers). `main()` is a host launcher only. | SW_SDD_1–29, 36 |
 | `can_hal.py` | Host simulation of `hal_can_read` / `hal_can_write` on top of `ccp_ipc`. Replace with the real driver on the target. | SW_SDD_7, 8, 31 |
 | `ccp_ipc.py` | IPC layer: UDP datagrams on 127.0.0.1 (one datagram = one CAN frame; rationale in the file) plus an in-process endpoint pair. | SW_SDD_30 |
 | `ccp_tester.py` | Tester/master simulator with a minimal shell; encodes commands from `cmds.json`. | SW_SDD_32 |
@@ -28,7 +28,7 @@ ccp> list
 ccp> send CONNECT
 ccp> send SET_MTA mta=0 ext=0 address=0x1000
 ccp> send DNLOAD size=2 d0=0xAA d1=0xBB
-ccp> seq full_demo
+ccp> send SHORT_UP size=2 ext=0 address=0x1000
 ccp> quit
 ```
 
@@ -53,5 +53,5 @@ Numbers are JSON integers or strings accepted by `int(x, 0)`. `offset` is the CR
 
 * CAN IDs (CRO `0x210`, DTO `0x211`), station address `0x0200`, a 64 KiB simulated memory (first 256 bytes read-only) and big-endian addresses are project choices (SDD assumptions AS-1, AS-2, AS-5).
 * UDP transport is a host-test convenience; the ECU module only depends on `can_hal`.
-* Only the six commands above are implemented; others are answered with return code `0x30`.
+* Only the seven commands above are implemented; others are answered with return code `0x30`. SHORT_UP (`0x0F`) reads 1..5 bytes from the given extension/address and leaves MTA0 unchanged.
 * Tests: see [test/readme.md](../test/readme.md).

@@ -5,6 +5,7 @@
 | Date | Change |
 | --- | --- |
 | 2026-12-06 | Initial CREATE of the SDD for the six-command baseline (CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, DISCONNECT) and the host-test support modules. |
+| 2026-12-06 | UPDATE for CR-001: added command SHORT_UP (0x0F, CCP §12.9 p.24) — new SW_SDD_36; revised SW_SDD_1, 3, 24, 25, 32, 33, §1, §2.1, §6, AS-10; new assumptions AS-22 … AS-25. MTA0 is not affected by SHORT_UP. |
 
 ## 1. Purpose, scope and references
 
@@ -12,7 +13,7 @@ This document specifies the design of the ECU-side (slave) implementation of the
 
 Page references `p.N` are the **printed** page numbers of the CCP document (PDF page = printed page + 3).
 
-**Supported commands (initial baseline, exactly six):**
+**Supported commands (initial six-command baseline plus SHORT_UP added by CR-001; exactly seven):**
 
 | Command | Code | CCP section |
 | --- | --- | --- |
@@ -20,12 +21,13 @@ Page references `p.N` are the **printed** page numbers of the CCP document (PDF 
 | SET_MTA | 0x02 | §12.5, p.20 |
 | DNLOAD | 0x03 | §12.6, p.21 |
 | UPLOAD | 0x04 | §12.8, p.23 |
+| SHORT_UP (optional command) | 0x0F | §12.9, p.24 |
 | DISCONNECT | 0x07 | §12.15, p.30 |
 | GET_CCP_VERSION | 0x1B | §12.28, p.43 |
 
 All other CCP commands are out of scope (see Assumption AS-10). The component is a bare-metal-style module: a background loop calls `ccp_background()` repeatedly; the CAN driver is accessed only through `hal_can_read()` / `hal_can_write()`.
 
-Naming of the design requirements: `SW_SDD_<n>`. Requirements of the production component are SW_SDD_1 … SW_SDD_29; host-test support modules are SW_SDD_30 … SW_SDD_35.
+Naming of the design requirements: `SW_SDD_<n>`. Requirements of the production component are SW_SDD_1 … SW_SDD_29 and SW_SDD_36 (added by CR-001 without renumbering existing IDs); host-test support modules are SW_SDD_30 … SW_SDD_35.
 
 ## 2. Protocol summary used by the design
 
@@ -44,6 +46,7 @@ Naming of the design requirements: `SW_SDD_<n>`. Requirements of the production 
 | SET_MTA | b2 = MTA number (0,1), b3 = address extension, b4..b7 = address (BE) | don't care | §12.5 p.20 |
 | DNLOAD | b2 = size (1..5), b3..b7 = data | b3 = MTA0 extension, b4..b7 = MTA0 address after post-increment (BE) | §12.6 p.21 |
 | UPLOAD | b2 = size (1..5), b3..b7 don't care | b3..b3+size-1 = data (size bytes) | §12.8 p.23 |
+| SHORT_UP | b2 = size (1..5), b3 = address extension, b4..b7 = source address (BE) | b3..b3+size-1 = data (size bytes); MTA0 unchanged | §12.9 p.24 |
 | DISCONNECT | b2 = 0x00 temporary / 0x01 end of session, b3 don't care, b4,b5 = station address (LE), b6,b7 don't care | don't care | §12.15 p.30 |
 
 ## 3. Design requirements — constants and data
@@ -60,7 +63,7 @@ Description:
 | `CCP_VERSION_MAJOR` / `CCP_VERSION_MINOR` | `2` / `1` | Implemented protocol version (§8 p.12, §12.28 p.43) |
 | `CCP_FRAME_LENGTH` | `8` | CRO/DTO length (§7.2 p.7/8) |
 | `CCP_PID_CRM` | `0xFF` | Packet ID of a command return message (§7.2.2 p.8) |
-| `CCP_CMD_CONNECT`, `CCP_CMD_SET_MTA`, `CCP_CMD_DNLOAD`, `CCP_CMD_UPLOAD`, `CCP_CMD_DISCONNECT`, `CCP_CMD_GET_CCP_VERSION` | `0x01, 0x02, 0x03, 0x04, 0x07, 0x1B` | Command codes (§10 p.13) |
+| `CCP_CMD_CONNECT`, `CCP_CMD_SET_MTA`, `CCP_CMD_DNLOAD`, `CCP_CMD_UPLOAD`, `CCP_CMD_SHORT_UP`, `CCP_CMD_DISCONNECT`, `CCP_CMD_GET_CCP_VERSION` | `0x01, 0x02, 0x03, 0x04, 0x0F, 0x07, 0x1B` | Command codes (§10 p.13) |
 | `CCP_CRC_OK`, `CCP_CRC_UNKNOWN_COMMAND`, `CCP_CRC_OUT_OF_RANGE`, `CCP_CRC_ACCESS_DENIED` | `0x00, 0x30, 0x32, 0x33` | Command return codes (§11 p.14) |
 | `CCP_CRO_QUEUE_SIZE` | `16` | Capacity of `cro_queue` |
 | `CCP_RX_READ_MAX` | `16` | Maximum `hal_can_read()` calls per `ccp_receive()` call |
@@ -78,7 +81,7 @@ Initial value: `False`.
 ### SW_SDD_3 — Global variable `ccp_mta`
 Type: Global variable
 Name: `ccp_mta: List[Optional[List[int]]]`
-Description: Memory Transfer Addresses MTA0 and MTA1 (§12.5 p.20). Element *n* is `None` while MTA*n* is undefined, otherwise `[extension, address]` with `extension` 0..255 and `address` 0..0xFFFFFFFF. MTA0 is used by DNLOAD and UPLOAD. MTA1 is accepted and stored by SET_MTA but not used by any supported command (it belongs to MOVE, AS-10).
+Description: Memory Transfer Addresses MTA0 and MTA1 (§12.5 p.20). Element *n* is `None` while MTA*n* is undefined, otherwise `[extension, address]` with `extension` 0..255 and `address` 0..0xFFFFFFFF. MTA0 is used by DNLOAD and UPLOAD; SHORT_UP neither uses nor modifies MTA0 or MTA1 (AS-22). MTA1 is accepted and stored by SET_MTA but not used by any supported command (it belongs to MOVE, AS-10).
 Size: exactly 2 elements.
 Initial value: `[None, None]`.
 
@@ -350,7 +353,7 @@ Description: `ccp_pack_u32` returns the 4 bytes of `value & 0xFFFFFFFF`, most si
 ### SW_SDD_24 — Command table `CCP_COMMAND_TABLE`
 Type: Global constant
 Name: `CCP_COMMAND_TABLE: Dict[int, Callable[[List[int]], Optional[List[int]]]]`
-Content: `{0x01: ccp_cmd_connect, 0x02: ccp_cmd_set_mta, 0x03: ccp_cmd_dnload, 0x04: ccp_cmd_upload, 0x07: ccp_cmd_disconnect, 0x1B: ccp_cmd_get_ccp_version}`. Exactly the six supported commands.
+Content: `{0x01: ccp_cmd_connect, 0x02: ccp_cmd_set_mta, 0x03: ccp_cmd_dnload, 0x04: ccp_cmd_upload, 0x07: ccp_cmd_disconnect, 0x0F: ccp_cmd_short_up, 0x1B: ccp_cmd_get_ccp_version}`. Exactly the seven supported commands.
 
 ### SW_SDD_25 — Error and response policy
 Summarizes the observable behavior (each row is a normative design rule):
@@ -363,6 +366,8 @@ Summarizes the observable behavior (each row is a normative design rule):
 | CONNECT with other station address | No response; ECU becomes (temporarily) disconnected | §12.1 p.15, AS-6/AS-18 |
 | Unknown / unsupported command (connected) | CRM `0x30` | §11 p.14, AS-10 |
 | Parameter errors (MTA number, address, block size, DISCONNECT parameter/station) | CRM `0x32`, no state change | §11, §16.1 p.48 |
+| SHORT_UP with size ∉ 1..5, any byte of `addr … addr+size-1` unmapped for the extension, or unsupported address extension | CRM `0x32`, no state change (MTA0 unchanged) | §12.9 p.24, §16.1 p.48, AS-23, AS-24 |
+| SHORT_UP success | CRM `0x00` with the data; MTA0/MTA1 and memory unchanged; independent of MTA0 | §12.9 p.24, AS-22 |
 | DNLOAD into read-only memory | CRM `0x33`, no state change | §11, §16.1 p.48 |
 | DTO transmission rejected by HAL | Retry up to `CCP_TX_RETRY_MAX` attempts, then drop | AS-16 |
 | CTR | Echoed unchanged in every CRM; not validated | §7.2.2 p.8, AS-14 |
@@ -437,6 +442,30 @@ CCP requires the ACK within 25 ms for the supported commands (§10, p.13). The d
 Signature: `def main(argv: Optional[List[str]] = None) -> int`
 Description (host test only; not used on the target): parse `--ecu-port <int>` (default `45010`) and `--tester-port <int>` (default `45011`); configure `can_hal` with a `ccp_ipc.UdpEndpoint(local_port=ecu_port, peer_port=tester_port)`; call `ccp_init()`; print the line `CCP_ECU_READY` (flushed); then loop calling `ccp_background()` followed by a short sleep (≤ 1 ms) until interrupted (Ctrl-C), returning 0.
 
+### SW_SDD_36 — `ccp_cmd_short_up` (added by CR-001)
+Signature: `def ccp_cmd_short_up(cro: List[int]) -> Optional[List[int]]`
+```python
+"""Execute SHORT_UP (CCP 12.9, p.24).
+
+size = cro[2]; ext = cro[3]; addr = big-endian 32-bit value of cro[4..7]
+(AS-2). Checks in order, without any state change on error:
+ 1. size not in 1..CCP_MAX_BLOCK: CRM(CCP_CRC_OUT_OF_RANGE) (CCP 16.1 p.48;
+    size 0: AS-23).
+ 2. ccp_check_memory_access(ext, addr, size, False) != 0:
+    CRM(CCP_CRC_OUT_OF_RANGE) (illegal address / address extension, CCP 16.1
+    p.48; AS-24). Read-only memory is readable (AS-11); no wrap-around at 2**32.
+On success the CRM is CRM(0x00, CTR, ccp_memory[addr:addr+size]) (data in DTO
+bytes 3..3+size-1, remaining bytes 0x00). The command does not use, test or
+modify ccp_mta (MTA0 and MTA1 remain unchanged, also while MTA0 is undefined)
+and does not modify ccp_memory (AS-22). The access check is performed before
+the memory is read. CCP_CRC_ACCESS_DENIED is not generated (AS-25).
+
+Returns:
+    Optional[List[int]]: CRM.
+"""
+```
+Spec: §12.9 p.24 (CRO/DTO layout, "The MTA0 pointer remains unchanged"), §16.1 p.48, §10 p.13 (optional command).
+
 ## 5. Design requirements — host-test support modules
 
 These modules exist only for host testing (`guidelines/codegen_guidelines.md` §4). The ECU module depends on them only through `can_hal`.
@@ -454,7 +483,7 @@ Interface:
 Implements `hal_can_read` and `hal_can_write` exactly as SW_SDD_7/8 on top of a `ccp_ipc` endpoint. Additional host-only function `configure(endpoint) -> None` selects the endpoint (default: a lazily created `UdpEndpoint` with the default ECU-side ports). `hal_can_read` returns `([], 0)` when no frame is pending. `hal_can_write` returns `False` for `len(buff) > 8`, any byte outside 0..255, or `can_id` outside 0x000..0x7FF, or endpoint failure.
 
 ### SW_SDD_32 — `ccp_tester` (tester/master simulator)
-Implements only the six supported commands.
+Implements only the seven supported commands.
 * `load_commands(path: str) -> dict` loads the JSON command definition (SW_SDD_33).
 * `class CcpTester(endpoint, commands: dict, pump: Optional[Callable[[], None]] = None)`: 
   * `encode_command(name: str, params: Optional[dict] = None, ctr: Optional[int] = None) -> List[int]` builds the 8-byte CRO (unspecified parameters use the JSON `default` or 0; the CTR auto-increments modulo 256 when not given);
@@ -475,7 +504,7 @@ Implements only the six supported commands.
   "sequences": { "<NAME>": [ "CONNECT", "SET_MTA mta=0 address=0x1000" ] }
 }
 ```
-Numbers may be JSON integers or strings accepted by `int(x, 0)`. `endian` is `"little"` or `"big"`; `offset` is the CRO byte index; unlisted bytes are 0. The file shall define the six supported commands.
+Numbers may be JSON integers or strings accepted by `int(x, 0)`. `endian` is `"little"` or `"big"`; `offset` is the CRO byte index; unlisted bytes are 0. The file shall define the seven supported commands (including `SHORT_UP`: code `0x0F`, parameters `size` at offset 2, `ext` at offset 3, `address` at offset 4, size 4, big-endian).
 
 ### SW_SDD_34 — Host test runner interface (informative design reference)
 `test/ccp_ut.py <tests.json> [--backend {ipc,inprocess}] [--cmds PATH] [--filter TEXT] [--ecu-port N] [--tester-port N] [--verbose]`. `ipc` (default): the runner starts `src/ccp_ecu.py` as a **separate process** for every test (guaranteeing test independence), talks to it via UDP and stops it afterwards. `inprocess`: ECU and tester run in one process over `InProcessEndpoint`; `ccp_init()` is called before each test. Prints `<test id> PASS|FAIL` per test and a summary; exit code 0 only if all tests pass.
@@ -496,6 +525,7 @@ Numbers may be JSON integers or strings accepted by `int(x, 0)`. `endian` is `"l
 | SET_MTA | §12.5 p.20 | SW_SDD_3, 18, 22 |
 | DNLOAD | §12.6 p.21 | SW_SDD_4, 19, 22, 23 |
 | UPLOAD | §12.8 p.23 | SW_SDD_4, 20, 22 |
+| SHORT_UP | §12.9 p.24; §16.1 p.48 | SW_SDD_1, 22, 24, 25, 36 |
 | DISCONNECT temporary / end of session | §12.15 p.30 | SW_SDD_21, 27 |
 | Command codes | §10 p.13 | SW_SDD_1, 24 |
 | Return codes, error matrix | §11 p.14; §16.1 p.48 | SW_SDD_1, 25 |
@@ -515,7 +545,7 @@ Numbers may be JSON integers or strings accepted by `int(x, 0)`. `endian` is `"l
 | AS-7 | DNLOAD/UPLOAD with size 0 is not defined by CCP; it is rejected with `0x32` (valid block size is 1..5). |
 | AS-8 | MTA0 is undefined after start-up and after end of session; CCP does not define the behavior of DNLOAD/UPLOAD then. Design: `0x32`. |
 | AS-9 | CCP does not define the ECU reaction to a desired version that differs from the implemented one (§8/§9 place the compatibility decision on the master). Design: always positive, always reports 2.1. |
-| AS-10 | Scope: only the six commands are supported. Every other command code (including defined CCP commands such as EXCHANGE_ID, which §9 p.12 lists as non-optional for full ASAP1a conformity) is answered with `0x30`. The component is therefore **not** a fully conformant CCP 2.1 slave. |
+| AS-10 | Scope: only the seven commands of §1 (the original six plus SHORT_UP, CR-001) are supported. Every other command code (including defined CCP commands such as EXCHANGE_ID, which §9 p.12 lists as non-optional for full ASAP1a conformity) is answered with `0x30`. The component is therefore **not** a fully conformant CCP 2.1 slave. |
 | AS-11 | Read-only memory can be read via UPLOAD. |
 | AS-12 | "Don't care" DTO bytes are sent as `0x00`. |
 | AS-13 | No seed&key protection, DAQ, session-status handling or error-category C0–C2 events; return codes `0x31`, `0x34`–`0x36` are not generated. |
@@ -527,3 +557,7 @@ Numbers may be JSON integers or strings accepted by `int(x, 0)`. `endian` is `"l
 | AS-19 | DISCONNECT with an invalid station address uses `0x32` per §16.1 (p.48); the connection stays. |
 | AS-20 | End-of-session DISCONNECT clears `ccp_mta`; memory contents are application data and are not cleared. |
 | AS-21 | Code is written with the standard library only and without syntax newer than Python 3.8 (not verified on 3.8; tests were run on the Python 3 version of the development host, see the verification report). |
+| AS-22 | SHORT_UP neither requires, reads nor modifies MTA0/MTA1; it works while MTA0 is undefined and after error responses (CCP §12.9: "The MTA0 pointer remains unchanged"). |
+| AS-23 | SHORT_UP with size outside 1..5, including 0, is rejected with `0x32` (same policy as UPLOAD/DNLOAD, AS-7; CCP §16.1 "Block size > 5"). |
+| AS-24 | SHORT_UP requires every byte `addr … addr+size-1` to be mapped for the given address extension in `CCP_MEM_MAP`; otherwise `0x32` and no partial data (CCP §16.1 "illegal base addr./addr. ext."). An extension other than 0 is unmapped (AS-5). Read-only memory is readable (AS-11). There is no address wrap-around at 2**32. |
+| AS-25 | This ECU has no classified (read-protected) memory, hence `0x33` is not generated for SHORT_UP (CCP §16.1 "Upload of classified data" is not applicable). A target with protected regions would need a read-protection attribute in `CCP_MEM_MAP`. |

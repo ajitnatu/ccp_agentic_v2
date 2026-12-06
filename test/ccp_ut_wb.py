@@ -1,4 +1,4 @@
-"""White-box unit tests for ccp_ecu (spec cases CCP_UT_W01..W11).
+"""White-box unit tests for ccp_ecu (spec cases CCP_UT_W01..W12).
 
 Run:  python test/ccp_ut_wb.py
 The CAN HAL used by ccp_ecu is replaced by test doubles; each test starts from ccp_init().
@@ -147,6 +147,25 @@ class TestProcessAndTransmit(WhiteBoxBase):
         self.assertIsNone(ccp_ecu.tx_pending)
         written = [call.args for call in self.write_mock.call_args_list]
         self.assertEqual(written, [(dto_ack(1), 0x211)] * 3 + [(dto_ack(2), 0x211)])
+
+
+class TestShortUp(WhiteBoxBase):
+    def test_w12_short_up_table_entry_and_no_side_effects(self):
+        self.assertIs(ccp_ecu.CCP_COMMAND_TABLE[0x0F], ccp_ecu.ccp_cmd_short_up)
+        ccp_ecu.ccp_connected = True
+        ccp_ecu.ccp_mta[0] = [0, 0x2000]
+        ccp_ecu.ccp_memory[0x2000:0x2004] = bytes([0xD0, 0xD1, 0xD2, 0xD3])
+
+        def snapshot():
+            return (ccp_ecu.ccp_connected, [list(m) if m else m for m in ccp_ecu.ccp_mta], bytes(ccp_ecu.ccp_memory))
+
+        before = snapshot()
+        self.assertEqual(ccp_ecu.ccp_dispatch([0x0F, 5, 4, 0, 0, 0, 0x20, 0]),
+                         [0xFF, 0x00, 0x05, 0xD0, 0xD1, 0xD2, 0xD3, 0x00])
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(ccp_ecu.ccp_dispatch([0x0F, 6, 6, 0, 0, 0, 0x20, 0]),
+                         [0xFF, 0x32, 0x06, 0, 0, 0, 0, 0])
+        self.assertEqual(snapshot(), before)
 
 
 if __name__ == "__main__":
