@@ -522,14 +522,14 @@
     },
     {
       "id": "CCP_UT_055", "title": "Other unsupported command codes",
-      "sdd": ["SW_SDD_14"], "spec": ["CCP 10 p.13", "AS-10", "CR-001 AC-008"],
+      "sdd": ["SW_SDD_14"], "spec": ["CCP 10 p.13", "AS-10", "CR-001 AC-008", "CR-002 AC-001", "CR-002 AC-007"],
       "steps": [
         {"cmd": "CONNECT", "expect": [255, 0, "ctr", null, null, null, null, null]},
         {"raw": [0, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
         {"raw": [5, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
         {"raw": [6, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
         {"raw": [17, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
-        {"raw": [35, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
+        {"raw": [34, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]},
         {"raw": [255, 2, 0, 0, 0, 0, 0, 0], "expect": [255, 48, 2, null, null, null, null, null]}
       ]
     },
@@ -793,6 +793,175 @@
         {"cmd": "SHORT_UP", "ctr": 5, "params": {"size": 5, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 5, 1, 2, 3, 4, 5]},
         {"cmd": "SET_MTA", "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, "ctr", null, null, null, null, null]},
         {"cmd": "UPLOAD", "ctr": 7, "params": {"size": 5}, "expect": [255, 0, 7, 1, 2, 3, 4, 5]}
+      ]
+    },
+    {
+      "id": "CCP_UT_079", "title": "DNLOAD_6 before CONNECT is ignored",
+      "sdd": ["SW_SDD_2", "SW_SDD_14", "SW_SDD_25"], "spec": ["CCP 12.1 p.15", "CR-002 AC-001"],
+      "steps": [
+        {"cmd": "DNLOAD_6", "ctr": 1, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": "none"}
+      ]
+    },
+    {
+      "id": "CCP_UT_080", "title": "DNLOAD_6 specification example CRO is encoded and recognised; MTA0 post-incremented by 6",
+      "sdd": ["SW_SDD_1", "SW_SDD_24", "SW_SDD_37"], "spec": ["CCP 12.7 p.22 example", "CR-002 AC-001", "CR-002 AC-003"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 37, "params": {"d0": "0x10", "d1": "0x11", "d2": "0x12", "d3": "0x13", "d4": "0x14", "d5": "0x15"}, "expect_cro": [35, 37, 16, 17, 18, 19, 20, 21], "expect": [255, 0, 37, 0, 0, 0, 32, 6]}
+      ]
+    },
+    {
+      "id": "CCP_UT_081", "title": "DNLOAD_6 stores six bytes in order at MTA0 and nothing else",
+      "sdd": ["SW_SDD_4", "SW_SDD_20", "SW_SDD_37"], "spec": ["CCP 12.7 p.22", "CR-002 AC-002"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": "0x11", "d1": "0x22", "d2": "0x33", "d3": "0x44", "d4": "0x55", "d5": "0x66"}, "expect": [255, 0, 3, 0, 0, 0, 16, 6]},
+        {"cmd": "SET_MTA", "ctr": 4, "params": {"mta": 0, "ext": 0, "address": "0x00000FFF"}, "expect": [255, 0, 4, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 5, "params": {"size": 5}, "expect": [255, 0, 5, 0, 17, 34, 51, 68]},
+        {"cmd": "UPLOAD", "ctr": 6, "params": {"size": 3}, "expect": [255, 0, 6, 85, 102, 0, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_082", "title": "DNLOAD_6: byte 2 is data, not a size",
+      "sdd": ["SW_SDD_20", "SW_SDD_37"], "spec": ["CCP 12.7 p.22", "AS-26", "CR-002 AC-001", "CR-002 AC-002"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 0, "d1": 1, "d2": 2, "d3": 3, "d4": 4, "d5": 5}, "expect": [255, 0, 3, 0, 0, 0, 16, 6]},
+        {"cmd": "DNLOAD_6", "ctr": 4, "params": {"d0": 6, "d1": 255, "d2": 0, "d3": 127, "d4": 128, "d5": 1}, "expect": [255, 0, 4, 0, 0, 0, 16, 12]},
+        {"cmd": "DNLOAD_6", "ctr": 5, "params": {"d0": 5, "d1": 5, "d2": 5, "d3": 5, "d4": 5, "d5": 5}, "expect": [255, 0, 5, 0, 0, 0, 16, 18]},
+        {"cmd": "SET_MTA", "ctr": 6, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 6, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 7, "params": {"size": 5}, "expect": [255, 0, 7, 0, 1, 2, 3, 4]},
+        {"cmd": "UPLOAD", "ctr": 8, "params": {"size": 5}, "expect": [255, 0, 8, 5, 6, 255, 0, 127]},
+        {"cmd": "UPLOAD", "ctr": 9, "params": {"size": 5}, "expect": [255, 0, 9, 128, 1, 5, 5, 5]}
+      ]
+    },
+    {
+      "id": "CCP_UT_083", "title": "DNLOAD_6 boundary data values 00 and FF",
+      "sdd": ["SW_SDD_20", "SW_SDD_37"], "spec": ["CCP 12.7 p.22", "CR-002 AC-002", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 170, "d1": 170, "d2": 170, "d3": 170, "d4": 170, "d5": 170}, "expect": [255, 0, 3, 0, 0, 0, 48, 6]},
+        {"cmd": "SET_MTA", "ctr": 4, "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, 4, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 5, "params": {"d0": 0, "d1": 0, "d2": 0, "d3": 0, "d4": 0, "d5": 0}, "expect": [255, 0, 5, 0, 0, 0, 48, 6]},
+        {"cmd": "DNLOAD_6", "ctr": 6, "params": {"d0": 255, "d1": 255, "d2": 255, "d3": 255, "d4": 255, "d5": 255}, "expect": [255, 0, 6, 0, 0, 0, 48, 12]},
+        {"cmd": "SET_MTA", "ctr": 7, "params": {"mta": 0, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, 7, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 8, "params": {"size": 5}, "expect": [255, 0, 8, 0, 0, 0, 0, 0]},
+        {"cmd": "UPLOAD", "ctr": 9, "params": {"size": 5}, "expect": [255, 0, 9, 0, 255, 255, 255, 255]},
+        {"cmd": "UPLOAD", "ctr": 10, "params": {"size": 2}, "expect": [255, 0, 10, 255, 255, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_084", "title": "DNLOAD_6 with MTA0 undefined is rejected and MTA0 stays undefined",
+      "sdd": ["SW_SDD_3", "SW_SDD_25", "SW_SDD_37"], "spec": ["AS-8", "AS-30", "CR-002 AC-004", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 2, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 50, 2, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 3, "params": {"size": 1}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 4, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 4, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 5, "params": {"size": 5}, "expect": [255, 0, 5, 0, 0, 0, 0, 0]}
+      ]
+    },
+    {
+      "id": "CCP_UT_085", "title": "DNLOAD_6 into read-only memory is denied and nothing changes",
+      "sdd": ["SW_SDD_22", "SW_SDD_25", "SW_SDD_37"], "spec": ["CCP 16.1 p.48", "CCP 11 p.14", "AS-29", "CR-002 AC-004", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00000010"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 51, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 5}, "expect": [255, 0, 4, 0, 0, 0, 0, 0]}
+      ]
+    },
+    {
+      "id": "CCP_UT_086", "title": "DNLOAD_6 crossing from read-only into RAM is denied; first RAM address is writable",
+      "sdd": ["SW_SDD_22", "SW_SDD_37"], "spec": ["CCP 16.1 p.48", "AS-5", "AS-29", "CR-002 AC-004", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x000000FD"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 51, 3, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 4, "params": {"size": 5}, "expect": [255, 0, 4, 0, 0, 0, 0, 0]},
+        {"cmd": "SET_MTA", "ctr": 5, "params": {"mta": 0, "ext": 0, "address": "0x00000100"}, "expect": [255, 0, 5, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 6, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 6, 0, 0, 0, 1, 6]}
+      ]
+    },
+    {
+      "id": "CCP_UT_087", "title": "DNLOAD_6 at the end of memory: last six bytes writable, one byte too far rejected",
+      "sdd": ["SW_SDD_22", "SW_SDD_37"], "spec": ["CCP 16.1 p.48", "AS-5", "AS-29", "CR-002 AC-003", "CR-002 AC-004", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x0000FFFA"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": "0xA1", "d1": "0xA2", "d2": "0xA3", "d3": "0xA4", "d4": "0xA5", "d5": "0xA6"}, "expect": [255, 0, 3, 0, 0, 1, 0, 0]},
+        {"cmd": "DNLOAD_6", "ctr": 4, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 50, 4, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 5, "params": {"mta": 0, "ext": 0, "address": "0x0000FFFB"}, "expect": [255, 0, 5, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 6, "params": {"d0": "0xB1", "d1": "0xB2", "d2": "0xB3", "d3": "0xB4", "d4": "0xB5", "d5": "0xB6"}, "expect": [255, 50, 6, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 7, "params": {"size": 5}, "expect": [255, 0, 7, 162, 163, 164, 165, 166]}
+      ]
+    },
+    {
+      "id": "CCP_UT_088", "title": "Unsupported address extension is rejected by SET_MTA and the previous MTA0 stays in use for DNLOAD_6",
+      "sdd": ["SW_SDD_18", "SW_SDD_22", "SW_SDD_37"], "spec": ["CCP 16.1 p.48", "AS-5", "AS-30", "CR-002 AC-004"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 3, "params": {"mta": 0, "ext": 1, "address": "0x00002000"}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 4, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 4, 0, 0, 0, 16, 6]}
+      ]
+    },
+    {
+      "id": "CCP_UT_089", "title": "MTA1 does not define MTA0 and does not influence DNLOAD_6",
+      "sdd": ["SW_SDD_3", "SW_SDD_37"], "spec": ["CCP 12.5 p.20", "AS-28", "CR-002 AC-004", "CR-002 AC-005"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 1, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 50, 3, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 4, "params": {"mta": 0, "ext": 0, "address": "0x00002000"}, "expect": [255, 0, 4, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 5, "params": {"mta": 1, "ext": 0, "address": "0x00003000"}, "expect": [255, 0, 5, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 6, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 6, 0, 0, 0, 32, 6]}
+      ]
+    },
+    {
+      "id": "CCP_UT_090", "title": "DNLOAD_6 echoes CTR at boundary values and in an error response",
+      "sdd": ["SW_SDD_15", "SW_SDD_37"], "spec": ["CCP 7.2.2 p.8", "CR-002 AC-001"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 0, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 0, 0, 0, 0, 16, 6]},
+        {"cmd": "DNLOAD_6", "ctr": 255, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 255, 0, 0, 0, 16, 12]},
+        {"cmd": "SET_MTA", "ctr": 3, "params": {"mta": 0, "ext": 0, "address": "0x00000000"}, "expect": [255, 0, 3, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 254, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 51, 254, null, null, null, null, null]}
+      ]
+    },
+    {
+      "id": "CCP_UT_091", "title": "DNLOAD_6 CRO with length other than 8 is ignored; MTA0 and memory unchanged",
+      "sdd": ["SW_SDD_11", "SW_SDD_25", "SW_SDD_37"], "spec": ["CCP 7.2.1 p.7", "AS-4", "AS-27", "CR-002 AC-004"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"raw": [35, 3, 1, 2, 3, 4, 5], "expect": "none"},
+        {"raw": [35], "expect": "none"},
+        {"cmd": "DNLOAD", "ctr": 4, "params": {"size": 1, "d0": "0xAA"}, "expect": [255, 0, 4, 0, 0, 0, 16, 1]}
+      ]
+    },
+    {
+      "id": "CCP_UT_092", "title": "DNLOAD_6 together with DNLOAD, temporary and end-of-session DISCONNECT",
+      "sdd": ["SW_SDD_3", "SW_SDD_19", "SW_SDD_21", "SW_SDD_37"], "spec": ["CCP 12.7 p.22", "CCP 12.15 p.30", "AS-20", "CR-002 AC-003", "CR-002 AC-005", "CR-002 AC-007"],
+      "steps": [
+        {"cmd": "CONNECT", "ctr": 1, "expect": [255, 0, 1, null, null, null, null, null]},
+        {"cmd": "SET_MTA", "ctr": 2, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 2, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 3, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 0, 3, 0, 0, 0, 16, 6]},
+        {"cmd": "DNLOAD_6", "ctr": 4, "params": {"d0": 7, "d1": 8, "d2": 9, "d3": 10, "d4": 11, "d5": 12}, "expect": [255, 0, 4, 0, 0, 0, 16, 12]},
+        {"cmd": "DNLOAD", "ctr": 5, "params": {"size": 5, "d0": 13, "d1": 14, "d2": 15, "d3": 16, "d4": 17}, "expect": [255, 0, 5, 0, 0, 0, 16, 17]},
+        {"cmd": "DISCONNECT", "ctr": 6, "params": {"mode": 0}, "expect": [255, 0, 6, null, null, null, null, null]},
+        {"cmd": "CONNECT", "ctr": 7, "expect": [255, 0, 7, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 8, "params": {"d0": 18, "d1": 19, "d2": 20, "d3": 21, "d4": 22, "d5": 23}, "expect": [255, 0, 8, 0, 0, 0, 16, 23]},
+        {"cmd": "SET_MTA", "ctr": 9, "params": {"mta": 0, "ext": 0, "address": "0x00001000"}, "expect": [255, 0, 9, null, null, null, null, null]},
+        {"cmd": "UPLOAD", "ctr": 10, "params": {"size": 5}, "expect": [255, 0, 10, 1, 2, 3, 4, 5]},
+        {"cmd": "DISCONNECT", "ctr": 11, "params": {"mode": 1}, "expect": [255, 0, 11, null, null, null, null, null]},
+        {"cmd": "CONNECT", "ctr": 12, "expect": [255, 0, 12, null, null, null, null, null]},
+        {"cmd": "DNLOAD_6", "ctr": 13, "params": {"d0": 1, "d1": 2, "d2": 3, "d3": 4, "d4": 5, "d5": 6}, "expect": [255, 50, 13, null, null, null, null, null]}
       ]
     }
   ]

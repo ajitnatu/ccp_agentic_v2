@@ -1,7 +1,7 @@
 """ECU-side CAN Calibration Protocol (CCP 2.1) component.
 
-Implements the design in docs/sdd/CCP_sdd_ecu_python.md (SW_SDD_1 .. SW_SDD_29, SW_SDD_36) for
-the commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, SHORT_UP and DISCONNECT.
+Implements the design in docs/sdd/CCP_sdd_ecu_python.md (SW_SDD_1 .. SW_SDD_29, SW_SDD_36, SW_SDD_37) for
+the commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, DNLOAD_6, UPLOAD, SHORT_UP and DISCONNECT.
 The main program's background loop calls ccp_background() repeatedly.
 """
 from typing import Callable, Dict, List, Optional, Tuple
@@ -20,6 +20,7 @@ CCP_PID_CRM = 0xFF
 CCP_CMD_CONNECT = 0x01
 CCP_CMD_SET_MTA = 0x02
 CCP_CMD_DNLOAD = 0x03
+CCP_CMD_DNLOAD_6 = 0x23
 CCP_CMD_UPLOAD = 0x04
 CCP_CMD_SHORT_UP = 0x0F
 CCP_CMD_DISCONNECT = 0x07
@@ -34,6 +35,7 @@ CCP_CRO_QUEUE_SIZE = 16
 CCP_RX_READ_MAX = 16
 CCP_TX_RETRY_MAX = 3
 CCP_MAX_BLOCK = 5
+CCP_DNLOAD6_SIZE = 6
 CCP_MEM_SIZE = 0x10000
 
 # SW_SDD_4 -- (extension, start, end_exclusive, writable)
@@ -205,6 +207,34 @@ def ccp_cmd_dnload(cro: List[int]) -> Optional[List[int]]:
     return ccp_build_crm(CCP_CRC_OK, cro[1], [ext] + ccp_pack_u32(new_addr))
 
 
+def ccp_cmd_dnload_6(cro: List[int]) -> Optional[List[int]]:
+    """Execute DNLOAD_6 (CCP 12.7, p.22).
+
+    There is no size field: data = cro[2:8], exactly CCP_DNLOAD6_SIZE (6) bytes.
+    Checks, in order (no state change on error):
+    1. ccp_mta[0] is None: CRM(CCP_CRC_OUT_OF_RANGE).
+    2. ccp_check_memory_access(ext, addr, 6, True) != 0: CRM(that code); all 6
+       bytes are checked before any byte is written.
+    On success cro[2:8] is copied to ccp_memory[addr:addr+6], the MTA0 address is
+    post-incremented by 6 (modulo 2**32) and the CRM carries the MTA0 extension
+    and the new address (big-endian) in DTO bytes 3..7. MTA1 is not used.
+
+    Returns:
+        Optional[List[int]]: CRM.
+    """
+    mta = ccp_mta[0]
+    if mta is None:
+        return ccp_build_crm(CCP_CRC_OUT_OF_RANGE, cro[1])
+    ext, addr = mta
+    err = ccp_check_memory_access(ext, addr, CCP_DNLOAD6_SIZE, True)
+    if err != CCP_CRC_OK:
+        return ccp_build_crm(err, cro[1])
+    ccp_memory[addr:addr + CCP_DNLOAD6_SIZE] = bytes(cro[2:2 + CCP_DNLOAD6_SIZE])
+    new_addr = (addr + CCP_DNLOAD6_SIZE) & 0xFFFFFFFF
+    ccp_mta[0] = [ext, new_addr]
+    return ccp_build_crm(CCP_CRC_OK, cro[1], [ext] + ccp_pack_u32(new_addr))
+
+
 def ccp_cmd_upload(cro: List[int]) -> Optional[List[int]]:
     """Execute UPLOAD (CCP 12.8, p.23).
 
@@ -279,11 +309,12 @@ def ccp_cmd_disconnect(cro: List[int]) -> Optional[List[int]]:
     return dto
 
 
-# SW_SDD_24 -- exactly the seven supported commands
+# SW_SDD_24 -- exactly the eight supported commands
 CCP_COMMAND_TABLE: Dict[int, Callable[[List[int]], Optional[List[int]]]] = {
     CCP_CMD_CONNECT: ccp_cmd_connect,
     CCP_CMD_SET_MTA: ccp_cmd_set_mta,
     CCP_CMD_DNLOAD: ccp_cmd_dnload,
+    CCP_CMD_DNLOAD_6: ccp_cmd_dnload_6,
     CCP_CMD_UPLOAD: ccp_cmd_upload,
     CCP_CMD_SHORT_UP: ccp_cmd_short_up,
     CCP_CMD_DISCONNECT: ccp_cmd_disconnect,

@@ -4,9 +4,9 @@ Specification: [docs/unittest_spec/ccp_unittests.md](../docs/unittest_spec/ccp_u
 
 | File | Purpose |
 | --- | --- |
-| `ccp_ut.py` | Black-box runner for the CAN-level cases `CCP_UT_001`–`CCP_UT_078` |
+| `ccp_ut.py` | Black-box runner for the CAN-level cases `CCP_UT_001`–`CCP_UT_092` |
 | `ccp_unittests.json` | Test data (CRO/DTO bytes, traceability to SDD and CCP sections) |
-| `ccp_ut_wb.py` | White-box cases `CCP_UT_W01`–`CCP_UT_W12` (`unittest`, HAL test doubles) |
+| `ccp_ut_wb.py` | White-box cases `CCP_UT_W01`–`CCP_UT_W14` (`unittest`, HAL test doubles) |
 
 ## Commands (from the repository root; Windows PowerShell or Linux)
 
