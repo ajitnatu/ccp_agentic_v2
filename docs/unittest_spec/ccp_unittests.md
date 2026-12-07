@@ -8,6 +8,7 @@ Derived from `spec/ccp211_une.pdf` (CCP 2.1) and `docs/sdd/CCP_sdd_ecu_python.md
 | --- | --- |
 | 2026-12-06 | Initial CREATE: 62 black-box cases (`CCP_UT_001`–`CCP_UT_062`) and 11 white-box cases (`CCP_UT_W01`–`CCP_UT_W11`). |
 | 2026-12-06 | UPDATE for CR-001 (SHORT_UP): new section 2.9 with cases `CCP_UT_063`–`CCP_UT_078` and white-box `CCP_UT_W12`; `CCP_UT_055` changed (code `0F` is no longer unsupported, replaced by `11`); coverage matrix and open points updated. Expected values derive from CCP §12.9 p.24, §16.1 p.48 and SDD SW_SDD_36 / AS-22 … AS-25. |
+| 2026-12-07 | UPDATE for CR-002 (DNLOAD_6): new section 2.10 with cases `CCP_UT_079`–`CCP_UT_092` and white-box `CCP_UT_W13`, `CCP_UT_W14`; `CCP_UT_055` changed (code `23` is no longer unsupported, replaced by `22`); coverage matrix and open points updated. Expected values derive from CCP §12.7 p.22, §10 p.13, §16.1 p.48 and SDD SW_SDD_37 / AS-26 … AS-30. |
 
 ## 1. Conventions
 
@@ -22,6 +23,7 @@ Derived from `spec/ccp211_une.pdf` (CCP 2.1) and `docs/sdd/CCP_sdd_ecu_python.md
 | `VER(c, maj, min)` | `1B c maj min 00 00 00 00` |
 | `SET_MTA(c, n, ext, addr)` | `02 c n ext a3 a2 a1 a0` |
 | `DNLOAD(c, size, d…)` | `03 c size d0 d1 d2 d3 d4` (unused data bytes `00`) |
+| `DNLOAD6(c, d0…d5)` | `23 c d0 d1 d2 d3 d4 d5` (all six bytes are data) |
 | `UPLOAD(c, size)` | `04 c size 00 00 00 00 00` |
 | `SHORT_UP(c, size, ext, addr)` | `0F c size ext a3 a2 a1 a0` |
 | `DISC(c, mode, st=0200)` | `07 c mode 00 st_lo st_hi 00 00` |
@@ -119,7 +121,7 @@ Derived from `spec/ccp211_une.pdf` (CCP 2.1) and `docs/sdd/CCP_sdd_ecu_python.md
 | --- | --- | --- | --- | --- |
 | CCP_UT_053 | Unknown command code | `CONNECT(01)`; `EE 02 00 00 00 00 00 00` → `FF 30 02 …` | 14, 25 | §11 p.14 (0x30) |
 | CCP_UT_054 | Defined but unsupported command EXCHANGE_ID | `CONNECT(01)`; `17 02 00 00 00 00 00 00` → `FF 30 02 …` | 14; AS-10 | §10 p.13, §11 |
-| CCP_UT_055 | Other unsupported codes (changed by CR-001: `0F` is now SHORT_UP and moved to §2.9; `11` SELECT_CAL_PAGE, an optional command not supported by the SDD, takes its place) | `CONNECT(01)`; each of `00`, `05`, `06`, `11`, `23`, `FF` as `code 02 00 00 00 00 00 00` → `FF 30 02 …` | 14; AS-10 | §10 p.13; CR-001 AC-008 |
+| CCP_UT_055 | Other unsupported codes (changed by CR-001: `0F` is now SHORT_UP and moved to §2.9; `11` SELECT_CAL_PAGE, an optional command not supported by the SDD, takes its place. Changed by CR-002: `23` is now DNLOAD_6 and moved to §2.10; `22` PROGRAM_6, an optional command not supported by the SDD (SW_SDD_24, AS-10), takes its place) | `CONNECT(01)`; each of `00`, `05`, `06`, `11`, `22`, `FF` as `code 02 00 00 00 00 00 00` → `FF 30 02 …` | 14; AS-10 | §10 p.13; CR-001 AC-008; CR-002 AC-001, AC-007 |
 | CCP_UT_056 | An unknown command does not change state | `CONNECT(01)`; `SET_MTA(02,0,0,00001000)`; `EE 03 …` → `FF 30 03`; `DNLOAD(04,1,AA)` → `FF 00 04 00 00 00 10 01` | 3, 14 | §11 |
 | CCP_UT_057 | CRO on a wrong CAN ID is ignored | `CONNECT(01)`; `VER(02,02,01)` sent on CAN IDs `0x211`, `0x7FF`, `0x000` → NONE each; `VER(03,02,01)` on `0x210` → `FF 00 03 02 01` | 11, 25 | §7.1 p.6 |
 | CCP_UT_058 | CRO with length ≠ 8 is ignored | `CONNECT(01)`; `1B 02 02 01 00 00 00` (7 bytes) → NONE; `1B` (1 byte) → NONE; `VER(03,02,01)` → `FF 00 03 02 01` | 11, 25 | §7.2.1 p.7; AS-4 |
@@ -156,6 +158,27 @@ Memory state: initially all `00` (RAM from `0x100`, ROM `0x00–0xFF`). "Fill" =
 | CCP_UT_077 | CTR echoed at boundary values | `CONNECT(01)`; `SHORT_UP(00,1,0,00001000)` → `FF 00 00 00`; `SHORT_UP(FF,1,0,00001000)` → `FF 00 FF 00`; `SHORT_UP(FE,0,0,00001000)` → `FF 32 FE` | 15, 36 | §7.2.2 p.8; AC-003 |
 | CCP_UT_078 | SHORT_UP is a pure read | `CONNECT`; `SET_MTA(02,0,0,00001000)`; `DNLOAD(03,5,01 02 03 04 05)`; `SHORT_UP(04,5,0,00001000)` → `FF 00 04 01 02 03 04 05`; `SHORT_UP(05,5,0,00001000)` → same data; `SET_MTA(06,0,0,00001000)`; `UPLOAD(07,5)` → `FF 00 07 01 02 03 04 05` | 4, 36 | §12.9; AS-22; AC-004, AC-008 |
 
+### 2.10 DNLOAD_6 (SW_SDD_1, 3, 4, 22, 24, 25, 37; CCP §12.7 p.22, §10 p.13, §16.1 p.48; CR-002 AC-001 … AC-007)
+
+Memory state: initially all `00` (RAM from `0x100`, ROM `0x00–0xFF`). `DNLOAD6` has no size field: CRO bytes 2..7 are data (AS-26). The positive DTO carries the MTA0 extension (b3) and the post-incremented MTA0 address (b4..b7, big-endian). "Read back" = `SET_MTA` followed by `UPLOAD` (§2.5). Frames shorter than 8 bytes are sent with the raw-frame step.
+
+| ID | Title | Steps (stimulus → expected) | SDD | Spec / AC |
+| --- | --- | --- | --- | --- |
+| CCP_UT_079 | DNLOAD_6 before CONNECT is ignored | No CONNECT: `DNLOAD6(01, 01 02 03 04 05 06)` → NONE | 2, 14, 25 | §12.1 p.15; AC-001 |
+| CCP_UT_080 | Specification example CRO is encoded and decoded; MTA0 post-incremented by 6 | `CONNECT(01)`; `SET_MTA(02,0,0,00002000)`; tester `DNLOAD_6 ctr=25 d0..d5=10..15` is checked to produce `23 25 10 11 12 13 14 15` before sending → `FF 00 25 00 00 00 20 06` (the specification's address `0x34002000`/extension 2 is outside the ECU map, AS-5, so `0x2000` is used; the command is recognised, i.e. not `0x30`) | 1, 24, 37 | §12.7 p.22 example; AC-001, AC-003 |
+| CCP_UT_081 | Six bytes are stored in order at MTA0 and nothing else is written | `CONNECT`; `SET_MTA(02,0,0,00001000)`; `DNLOAD6(03, 11 22 33 44 55 66)` → `FF 00 03 00 00 00 10 06`; `SET_MTA(04,0,0,00000FFF)`; `UPLOAD(05,5)` → `FF 00 05 00 11 22 33 44`; `UPLOAD(06,3)` → `FF 00 06 55 66 00` (bytes at `0x0FFF` and `0x1006` untouched) | 4, 20, 37 | §12.7 p.22; AC-002 |
+| CCP_UT_082 | Byte 2 is data, not a size | `CONNECT`; `SET_MTA(02,0,0,00001000)`; `DNLOAD6(03, 00 01 02 03 04 05)` → `… 00 00 10 06`; `DNLOAD6(04, 06 FF 00 7F 80 01)` → `… 00 00 10 0C`; `DNLOAD6(05, 05 05 05 05 05 05)` → `… 00 00 10 12`; `SET_MTA(06,0,0,00001000)`; `UPLOAD(07,5)` → `FF 00 07 00 01 02 03 04`; `UPLOAD(08,5)` → `FF 00 08 05 06 FF 00 7F`; `UPLOAD(09,5)` → `FF 00 09 80 01 05 05 05` | 20, 37 | §12.7 p.22; AS-26; AC-001, AC-002 |
+| CCP_UT_083 | Boundary data values `00` and `FF` | `CONNECT`; `SET_MTA(02,0,0,00003000)`; `DNLOAD6(03, AA AA AA AA AA AA)` → `… 00 00 30 06`; `SET_MTA(04,0,0,00003000)`; `DNLOAD6(05, 00 00 00 00 00 00)` → `… 00 00 30 06`; `DNLOAD6(06, FF FF FF FF FF FF)` → `… 00 00 30 0C`; `SET_MTA(07,0,0,00003000)`; `UPLOAD(08,5)` → `FF 00 08 00 00 00 00 00`; `UPLOAD(09,5)` → `FF 00 09 00 FF FF FF FF`; `UPLOAD(0A,2)` → `FF 00 0A FF FF` | 20, 37 | §12.7 p.22; AC-002, AC-005 |
+| CCP_UT_084 | MTA0 undefined is rejected and stays undefined | `CONNECT`; `DNLOAD6(02, 01 02 03 04 05 06)` → `FF 32 02`; `UPLOAD(03,1)` → `FF 32 03`; `SET_MTA(04,0,0,00001000)`; `UPLOAD(05,5)` → `FF 00 05 00 00 00 00 00` (nothing was written) | 3, 25, 37 | AS-8, AS-30; AC-004, AC-005 |
+| CCP_UT_085 | Write to read-only memory is denied, nothing changes | `CONNECT`; `SET_MTA(02,0,0,00000010)`; `DNLOAD6(03, 01 02 03 04 05 06)` → `FF 33 03`; `UPLOAD(04,5)` → `FF 00 04 00 00 00 00 00` (MTA0 still `0x10`, data unchanged) | 22, 25, 37 | §16.1 "write attempt to ROM"; §11 p.14; AS-29; AC-004, AC-005 |
+| CCP_UT_086 | Block crossing from read-only into RAM is denied; first RAM address is writable | `CONNECT`; `SET_MTA(02,0,0,000000FD)`; `DNLOAD6(03, 01 02 03 04 05 06)` → `FF 33 03`; `UPLOAD(04,5)` → `FF 00 04 00 00 00 00 00`; `SET_MTA(05,0,0,00000100)`; `DNLOAD6(06, 01 02 03 04 05 06)` → `FF 00 06 00 00 00 01 06` (first RAM address, MTA0 then `0x106`) | 22, 37 | §16.1; AS-5, AS-29; AC-004, AC-005 |
+| CCP_UT_087 | End of memory: last six bytes writable (MTA0 then points past memory); one byte too far rejected | `CONNECT`; `SET_MTA(02,0,0,0000FFFA)`; `DNLOAD6(03, A1 A2 A3 A4 A5 A6)` → `FF 00 03 00 00 01 00 00`; `DNLOAD6(04, 01 02 03 04 05 06)` → `FF 32 04` (MTA0 = `0x00010000` unmapped); `SET_MTA(05,0,0,0000FFFB)`; `DNLOAD6(06, B1 B2 B3 B4 B5 B6)` → `FF 32 06`; `UPLOAD(07,5)` → `FF 00 07 A2 A3 A4 A5 A6` (memory and MTA0 unchanged by the rejected request) | 22, 37 | §16.1; AS-5, AS-29; AC-003, AC-004, AC-005 |
+| CCP_UT_088 | Unsupported address extension: SET_MTA rejects it and the previous MTA0 stays in use | `CONNECT`; `SET_MTA(02,0,0,00001000)`; `SET_MTA(03,0,1,00002000)` → `FF 32 03`; `DNLOAD6(04, 01 02 03 04 05 06)` → `FF 00 04 00 00 00 10 06` (written at `0x1000`) | 18, 22, 37 | §16.1 "address ext."; AS-5, AS-30; AC-004 |
+| CCP_UT_089 | MTA1 does not define MTA0 and does not influence DNLOAD_6 | `CONNECT`; `SET_MTA(02,1,0,00001000)` → ACK; `DNLOAD6(03, 01 02 03 04 05 06)` → `FF 32 03`; `SET_MTA(04,0,0,00002000)`; `SET_MTA(05,1,0,00003000)`; `DNLOAD6(06, 01 02 03 04 05 06)` → `FF 00 06 00 00 00 20 06` | 3, 37 | §12.5 p.20 (MTA1 belongs to MOVE); AS-28; AC-004, AC-005 |
+| CCP_UT_090 | CTR echoed at boundary values and in an error response | `CONNECT(01)`; `SET_MTA(02,0,0,00001000)`; `DNLOAD6(00, 01 02 03 04 05 06)` → `FF 00 00 00 00 00 10 06`; `DNLOAD6(FF, 01 02 03 04 05 06)` → `FF 00 FF 00 00 00 10 0C`; `SET_MTA(03,0,0,00000000)`; `DNLOAD6(FE, 01 02 03 04 05 06)` → `FF 33 FE` | 15, 37 | §7.2.2 p.8; AC-001 |
+| CCP_UT_091 | CRO with length ≠ 8 is ignored; MTA0 and memory unchanged | `CONNECT`; `SET_MTA(02,0,0,00001000)`; `23 03 01 02 03 04 05` (7 bytes) → NONE; `23` (1 byte) → NONE; `DNLOAD(04,1,AA)` → `FF 00 04 00 00 00 10 01` (MTA0 still `0x1000`) | 11, 25, 37 | §7.2.1 p.7; AS-4, AS-27; AC-004 |
+| CCP_UT_092 | Interplay with DNLOAD, temporary and end-of-session DISCONNECT | `CONNECT(01)`; `SET_MTA(02,0,0,00001000)`; `DNLOAD6(03, 01 02 03 04 05 06)` → `… 00 00 10 06`; `DNLOAD6(04, 07 08 09 0A 0B 0C)` → `… 00 00 10 0C`; `DNLOAD(05,5,0D 0E 0F 10 11)` → `… 00 00 10 11`; `DISC(06,00)` → ACK; `CONNECT(07)` → ACK; `DNLOAD6(08, 12 13 14 15 16 17)` → `… 00 00 10 17` (MTA0 retained); `SET_MTA(09,0,0,00001000)`; `UPLOAD(0A,5)` → `FF 00 0A 01 02 03 04 05`; `DISC(0B,01)` → ACK; `CONNECT(0C)` → ACK; `DNLOAD6(0D, 01 02 03 04 05 06)` → `FF 32 0D` (MTA0 reset) | 3, 19, 21, 37 | §12.7 p.22, §12.15 p.30; AS-20; AC-003, AC-005, AC-007 |
+
 ## 3. White-box cases (`test/ccp_ut_wb.py`; HAL replaced by test doubles)
 
 | ID | Title | Stimulus → expected | SDD |
@@ -172,45 +195,49 @@ Memory state: initially all `00` (RAM from `0x100`, ROM `0x00–0xFF`). "Fill" =
 | CCP_UT_W10 | TX DTO dropped after `CCP_TX_RETRY_MAX` rejections | `hal_can_write` always False: results False, False, True; `tx_pending` None afterwards; 3 write attempts; next `ccp_background()` processes the next CRO | 6, 12 |
 | CCP_UT_W11 | A pending DTO blocks processing of the next CRO | Two CONNECT CROs (CTR 1, 2) pending in the HAL; `hal_can_write` returns False, False, True, True. First `ccp_background()` → CRO 1 processed, 1 write attempt (rejected), CRO 2 still queued; second `ccp_background()` → retry rejected, CRO 2 **still queued**, 2 attempts; third `ccp_background()` → DTO 1 sent, then CRO 2 processed and its DTO sent; writes in order: DTO(CTR 1), DTO(CTR 1), DTO(CTR 1), DTO(CTR 2) with 4 calls in total, queue empty, `tx_pending` None | 10, 12, 13 |
 | CCP_UT_W12 | SHORT_UP table entry and absence of side effects (CR-001) | `CCP_COMMAND_TABLE[0x0F]` is `ccp_cmd_short_up`; with a connected ECU, `ccp_mta == [[0, 0x2000], None]` and a filled memory, `ccp_dispatch([0F, 5, 4, 0, 0, 0, 0x20, 0])` returns `[FF, 00, 05, d0, d1, d2, d3, 00]` with the four bytes stored at `0x2000`; afterwards `ccp_mta`, `ccp_memory` and `ccp_connected` equal their values before the call; `ccp_dispatch([0F, 6, 6, 0, 0, 0, 0x20, 0])` returns `[FF, 32, 06, 0, 0, 0, 0, 0]` and again changes no state | 1, 24, 36 |
+| CCP_UT_W13 | DNLOAD_6 table entry, success and absence of side effects on error (CR-002) | `CCP_COMMAND_TABLE[0x23]` is `ccp_cmd_dnload_6`; with a connected ECU, `ccp_mta == [[0, 0x2000], [0, 0x3000]]`, `ccp_dispatch([23, 05, 01, 02, 03, 04, 05, 06])` returns `[FF, 00, 05, 00, 00, 00, 20, 06]`, bytes `01..06` are stored at `0x2000..0x2005` (neighbours `0x1FFF`, `0x2006` unchanged), `ccp_mta == [[0, 0x2006], [0, 0x3000]]`, `ccp_connected` stays True. Then with `ccp_mta[0] = [0, 0x10]` (read-only) the same dispatch returns `[FF, 33, 05, 0, 0, 0, 0, 0]`, with `ccp_mta[0] = [0, 0xFFFB]` (6th byte unmapped) it returns `[FF, 32, 05, 0, 0, 0, 0, 0]`; `ccp_mta`, `ccp_memory` and `ccp_connected` equal their values before each failing call | 1, 24, 37 |
+| CCP_UT_W14 | DNLOAD_6 with undefined MTA0 or an MTA0 with an unsupported extension (CR-002) | `ccp_mta[0] = None` and `ccp_mta[0] = [1, 0x1000]`: `ccp_dispatch([23, 07, 01, 02, 03, 04, 05, 06])` returns `[FF, 32, 07, 0, 0, 0, 0, 0]` in both cases; `ccp_mta`, `ccp_memory` unchanged | 22, 37; AS-8, AS-30 |
 
 ## 4. Coverage matrix
 
 | SDD requirement | Cases |
 | --- | --- |
-| SW_SDD_1 (constants) | 001, 057, 063–064, W05, W08, W12 |
+| SW_SDD_1 (constants) | 001, 057, 063–064, 080, W05, W08, W12, W13 |
 | SW_SDD_2 (`ccp_connected`) | 001, 005, 006, 008, 045, 047, W01 |
-| SW_SDD_3 (`ccp_mta`) | 007, 011, 013, 021–023, 029, 041, 046, 047, 069–071, W01, W12 |
-| SW_SDD_4 (memory) | 024, 030–033, 036, 042–044, 048, 065–067, 073, 075, 078, W01 |
+| SW_SDD_3 (`ccp_mta`) | 007, 011, 013, 021–023, 029, 041, 046, 047, 069–071, 084, 089, 092, W01, W12, W13 |
+| SW_SDD_4 (memory) | 024, 030–033, 036, 042–044, 048, 065–067, 073, 075, 078, 081–083, W01 |
 | SW_SDD_5 (`cro_queue`) | 059, 060, W04, W11 |
 | SW_SDD_6 (TX slot) | W09–W11, W01 |
 | SW_SDD_7/8 (HAL) | W02, W08 (HAL used through test doubles; the host `can_hal` is exercised by every black-box case) |
 | SW_SDD_9 (`ccp_init`) | W01 (and every case's setup) |
 | SW_SDD_10 (`ccp_background`) | 059, 060, W11 |
-| SW_SDD_11 (`ccp_receive`) | 057, 058, 060, W02–W04 |
+| SW_SDD_11 (`ccp_receive`) | 057, 058, 060, 091, W02–W04 |
 | SW_SDD_12 (`ccp_send_pending`) | W08–W11 |
 | SW_SDD_13 (`ccp_process`) | W07, W08, W11 |
-| SW_SDD_14 (`ccp_dispatch`) | 008, 053–056 |
-| SW_SDD_15 (`ccp_build_crm`) | 001, 004, W05 |
+| SW_SDD_14 (`ccp_dispatch`) | 008, 053–056, 079 |
+| SW_SDD_15 (`ccp_build_crm`) | 001, 004, 090, W05 |
 | SW_SDD_16 (CONNECT) | 001–007, 051 |
 | SW_SDD_17 (GET_CCP_VERSION) | 004, 009–011 |
 | SW_SDD_18 (SET_MTA) | 012–023 |
-| SW_SDD_19 (DNLOAD) | 024–035 |
-| SW_SDD_20 (UPLOAD) | 036–044, 065, 069, 078 |
-| SW_SDD_21 (DISCONNECT) | 045–052 |
-| SW_SDD_22 (memory check) | 016–020, 030–033, 042–044, 072–076 |
+| SW_SDD_19 (DNLOAD) | 024–035, 092 |
+| SW_SDD_20 (UPLOAD) | 036–044, 065, 069, 078, 081–087, 092 |
+| SW_SDD_21 (DISCONNECT) | 045–052, 092 |
+| SW_SDD_22 (memory check) | 016–020, 030–033, 042–044, 072–076, 085–088, W14 |
 | SW_SDD_23 (pack/unpack) | W06 (and every address-bearing case) |
-| SW_SDD_24 (command table) | 053–055 (negative), every command case (positive), 064, W12 |
-| SW_SDD_25 (error policy) | 005, 006, 008, 014–016, 030, 053, 057, 058, 063, 068, 071–076 |
+| SW_SDD_24 (command table) | 053–055 (negative), every command case (positive), 064, 080, W12, W13 |
+| SW_SDD_25 (error policy) | 005, 006, 008, 014–016, 030, 053, 057, 058, 063, 068, 071–076, 084–087, 091 |
 | SW_SDD_26/27 (flow/state) | 006, 045–047, 051 |
 | SW_SDD_28 (timing 25 ms) | **not covered** — platform dependent (AS-15) |
 | SW_SDD_29 (host launcher) | exercised by the `ipc` backend of every black-box case |
 | SW_SDD_30/31 (IPC, HAL) | exercised by every black-box case in the `ipc` backend |
-| SW_SDD_32/33 (tester, cmds.json) | 061, 062, 064 |
+| SW_SDD_32/33 (tester, cmds.json) | 061, 062, 064, 080 |
 | SW_SDD_34/35 (runner, data schema) | informative; implicitly exercised |
 | SW_SDD_36 (SHORT_UP) | 063–078, W12 |
+| SW_SDD_37 (DNLOAD_6) | 079–092, W13, W14 |
 
 ## 5. Open points / undefined behavior (not tested as normative)
 
 * Behavior for a desired CCP version different from 2.1 (AS-9), size 0 (AS-7), undefined MTA0 (AS-8), non-8-byte frames (AS-4), foreign station addresses (AS-6, AS-18), unsupported-command code (AS-10) and TX retry policy (AS-16) is **design-defined** because CCP leaves it open. Cases 005–007, 010, 026, 029, 040, 041, 054, 055, 058, 068, 070, 074, 076 and W09–W11 verify the SDD decision (AS-5 … AS-25), not a CCP requirement. SHORT_UP: the 0x33 return code is not generated (AS-25) and therefore not tested.
 * The 25 ms acknowledge timeout (CCP §10 p.13) cannot be demonstrated in host tests.
-* Tests of commands outside the seven-command scope (original six plus SHORT_UP) are intentionally absent; only their rejection (`0x30`) is tested.
+* Tests of commands outside the eight-command scope (original six plus SHORT_UP and DNLOAD_6) are intentionally absent; only their rejection (`0x30`) is tested.
+* DNLOAD_6 (CR-002): the example in CCP §12.7 mentions a "size of data" although the command has no size field (AS-26); the reaction to undefined MTA0 (AS-8, AS-30), the `0x32`-before-`0x33` precedence for 6-byte blocks (AS-29) and the discarding of frames with length ≠ 8 (AS-4, AS-27) are design-defined; cases 079, 084–089, 091 and W14 verify the SDD decision, not a CCP requirement. The specification example address (extension 2, `0x34002000`) is outside the ECU map (AS-5) and is replaced by `0x2000` in `CCP_UT_080`.

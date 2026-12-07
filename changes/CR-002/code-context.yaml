@@ -1,0 +1,72 @@
+files:
+  - path: src/ccp_ecu.py
+    symbols:
+      - name: CCP_CMD_DNLOAD
+        type: variable
+        start_line: 22
+        end_line: 22
+      - name: CCP_MAX_BLOCK
+        type: variable
+        start_line: 36
+        end_line: 36
+      - name: ccp_check_memory_access
+        type: function
+        start_line: 100
+        end_line: 121
+      - name: ccp_cmd_dnload
+        type: function
+        start_line: 178
+        end_line: 205
+      - name: ccp_cmd_upload
+        type: function
+        start_line: 208
+        end_line: 232
+      - name: ccp_cmd_short_up
+        type: function
+        start_line: 235
+        end_line: 254
+      - name: CCP_COMMAND_TABLE
+        type: variable
+        start_line: 283
+        end_line: 291
+      - name: ccp_dispatch
+        type: function
+        start_line: 294
+        end_line: 320
+  - path: src/cmds.json
+  - path: src/ccp_tester.py
+    symbols:
+      - name: load_commands
+        type: function
+        start_line: 35
+        end_line: 66
+      - name: CcpTester.find_command
+        type: method
+        start_line: 78
+        end_line: 90
+      - name: CcpTester.encode_command
+        type: method
+        start_line: 92
+        end_line: 111
+  - path: src/readme.md
+  - path: test/ccp_ut.py
+    symbols:
+      - name: StepRunner
+        type: class
+        start_line: 141
+        end_line: 204
+  - path: test/ccp_unittests.json
+  - path: test/ccp_ut_wb.py
+    symbols:
+      - name: WhiteBoxBase
+        type: class
+        start_line: 27
+        end_line: 43
+      - name: TestShortUp
+        type: class
+        start_line: 152
+        end_line: 168
+  - path: test/readme.md
+  - path: docs/sdd/CCP_sdd_ecu_python.md
+  - path: docs/unittest_spec/ccp_unittests.md
+  - path: docs/reports/verification_report.md

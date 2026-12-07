@@ -1,4 +1,4 @@
-"""White-box unit tests for ccp_ecu (spec cases CCP_UT_W01..W12).
+"""White-box unit tests for ccp_ecu (spec cases CCP_UT_W01..W14).
 
 Run:  python test/ccp_ut_wb.py
 The CAN HAL used by ccp_ecu is replaced by test doubles; each test starts from ccp_init().
@@ -166,6 +166,37 @@ class TestShortUp(WhiteBoxBase):
         self.assertEqual(ccp_ecu.ccp_dispatch([0x0F, 6, 6, 0, 0, 0, 0x20, 0]),
                          [0xFF, 0x32, 0x06, 0, 0, 0, 0, 0])
         self.assertEqual(snapshot(), before)
+
+
+class TestDnload6(WhiteBoxBase):
+    def snapshot(self):
+        return (ccp_ecu.ccp_connected, [list(m) if m else m for m in ccp_ecu.ccp_mta], bytes(ccp_ecu.ccp_memory))
+
+    def test_w13_dnload_6_table_entry_success_and_no_side_effects_on_error(self):
+        self.assertIs(ccp_ecu.CCP_COMMAND_TABLE[0x23], ccp_ecu.ccp_cmd_dnload_6)
+        ccp_ecu.ccp_connected = True
+        ccp_ecu.ccp_mta[0] = [0, 0x2000]
+        ccp_ecu.ccp_mta[1] = [0, 0x3000]
+        self.assertEqual(ccp_ecu.ccp_dispatch([0x23, 5, 1, 2, 3, 4, 5, 6]),
+                         [0xFF, 0x00, 0x05, 0x00, 0x00, 0x00, 0x20, 0x06])
+        self.assertEqual(bytes(ccp_ecu.ccp_memory[0x1FFF:0x2007]), bytes([0, 1, 2, 3, 4, 5, 6, 0]))
+        self.assertEqual(ccp_ecu.ccp_mta, [[0, 0x2006], [0, 0x3000]])
+        self.assertTrue(ccp_ecu.ccp_connected)
+        for mta0, err in (([0, 0x10], 0x33), ([0, 0xFFFB], 0x32)):
+            ccp_ecu.ccp_mta[0] = mta0
+            before = self.snapshot()
+            self.assertEqual(ccp_ecu.ccp_dispatch([0x23, 5, 1, 2, 3, 4, 5, 6]),
+                             [0xFF, err, 0x05, 0, 0, 0, 0, 0])
+            self.assertEqual(self.snapshot(), before)
+
+    def test_w14_dnload_6_undefined_mta0_or_unsupported_extension(self):
+        ccp_ecu.ccp_connected = True
+        for mta0 in (None, [1, 0x1000]):
+            ccp_ecu.ccp_mta[0] = mta0
+            before = self.snapshot()
+            self.assertEqual(ccp_ecu.ccp_dispatch([0x23, 7, 1, 2, 3, 4, 5, 6]),
+                             [0xFF, 0x32, 0x07, 0, 0, 0, 0, 0])
+            self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":
