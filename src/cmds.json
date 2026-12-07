@@ -33,6 +33,14 @@
         {"name": "size", "offset": 2, "size": 1, "default": 1}
       ]
     },
+    "SHORT_UP": {
+      "code": "0x0F",
+      "params": [
+        {"name": "size", "offset": 2, "size": 1, "default": 1},
+        {"name": "ext", "offset": 3, "size": 1, "default": 0},
+        {"name": "address", "offset": 4, "size": 4, "endian": "big", "default": "0x00001000"}
+      ]
+    },
     "DISCONNECT": {
       "code": "0x07",
       "params": [
@@ -62,6 +70,10 @@
       "CONNECT",
       "SET_MTA mta=0 ext=0 address=0x1000",
       "UPLOAD size=5"
+    ],
+    "short_upload": [
+      "CONNECT",
+      "SHORT_UP size=5 ext=0 address=0x1000"
     ],
     "full_demo": [
       "CONNECT",

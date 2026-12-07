@@ -1,7 +1,7 @@
 """CCP tester (master) simulator for host testing (SDD SW_SDD_32, 33).
 
 Implements only the commands supported by the ECU design: CONNECT,
-GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD and DISCONNECT. Command encodings are
+GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, SHORT_UP and DISCONNECT. Command encodings are
 read from a JSON file (see src/cmds.json and src/readme.md).
 
 Usage:

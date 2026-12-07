@@ -1,7 +1,7 @@
 """ECU-side CAN Calibration Protocol (CCP 2.1) component.
 
-Implements the design in docs/sdd/CCP_sdd_ecu_python.md (SW_SDD_1 .. SW_SDD_29) for
-the commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD and DISCONNECT.
+Implements the design in docs/sdd/CCP_sdd_ecu_python.md (SW_SDD_1 .. SW_SDD_29, SW_SDD_36) for
+the commands CONNECT, GET_CCP_VERSION, SET_MTA, DNLOAD, UPLOAD, SHORT_UP and DISCONNECT.
 The main program's background loop calls ccp_background() repeatedly.
 """
 from typing import Callable, Dict, List, Optional, Tuple
@@ -21,6 +21,7 @@ CCP_CMD_CONNECT = 0x01
 CCP_CMD_SET_MTA = 0x02
 CCP_CMD_DNLOAD = 0x03
 CCP_CMD_UPLOAD = 0x04
+CCP_CMD_SHORT_UP = 0x0F
 CCP_CMD_DISCONNECT = 0x07
 CCP_CMD_GET_CCP_VERSION = 0x1B
 
@@ -231,6 +232,28 @@ def ccp_cmd_upload(cro: List[int]) -> Optional[List[int]]:
     return ccp_build_crm(CCP_CRC_OK, cro[1], data)
 
 
+def ccp_cmd_short_up(cro: List[int]) -> Optional[List[int]]:
+    """Execute SHORT_UP (CCP 12.9, p.24).
+
+    size = cro[2]; ext = cro[3]; addr = big-endian 32-bit value of cro[4..7].
+    Checks, in order (no state change on error):
+    1. size not in 1..CCP_MAX_BLOCK: CRM(CCP_CRC_OUT_OF_RANGE).
+    2. ccp_check_memory_access(ext, addr, size, False) != 0: CRM(CCP_CRC_OUT_OF_RANGE).
+    On success the CRM carries ccp_memory[addr:addr+size] in DTO bytes 3.. .
+    ccp_mta (MTA0/MTA1) and ccp_memory are neither used nor modified.
+
+    Returns:
+        Optional[List[int]]: CRM.
+    """
+    size, ext = cro[2], cro[3]
+    addr = ccp_unpack_u32(cro[4:8])
+    if not 1 <= size <= CCP_MAX_BLOCK:
+        return ccp_build_crm(CCP_CRC_OUT_OF_RANGE, cro[1])
+    if ccp_check_memory_access(ext, addr, size, False) != CCP_CRC_OK:
+        return ccp_build_crm(CCP_CRC_OUT_OF_RANGE, cro[1])
+    return ccp_build_crm(CCP_CRC_OK, cro[1], list(ccp_memory[addr:addr + size]))
+
+
 def ccp_cmd_disconnect(cro: List[int]) -> Optional[List[int]]:
     """Execute DISCONNECT (CCP 12.15, p.30).
 
@@ -256,12 +279,13 @@ def ccp_cmd_disconnect(cro: List[int]) -> Optional[List[int]]:
     return dto
 
 
-# SW_SDD_24 -- exactly the six supported commands
+# SW_SDD_24 -- exactly the seven supported commands
 CCP_COMMAND_TABLE: Dict[int, Callable[[List[int]], Optional[List[int]]]] = {
     CCP_CMD_CONNECT: ccp_cmd_connect,
     CCP_CMD_SET_MTA: ccp_cmd_set_mta,
     CCP_CMD_DNLOAD: ccp_cmd_dnload,
     CCP_CMD_UPLOAD: ccp_cmd_upload,
+    CCP_CMD_SHORT_UP: ccp_cmd_short_up,
     CCP_CMD_DISCONNECT: ccp_cmd_disconnect,
     CCP_CMD_GET_CCP_VERSION: ccp_cmd_get_ccp_version,
 }
